@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
+import { createRecoveryClient, verifyRecoveryLink } from '@/lib/supabase/recovery';
 import { clearPinUnlocked } from '@/lib/quick-pin-session';
 import { AuthScreen } from '@/components/AuthScreen';
 import '../register/register.css';
@@ -17,69 +17,28 @@ export default function ResetPasswordPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const recoveryRef = useRef(null);
+  const verificationRef = useRef(null);
+
   useEffect(() => {
     let cancelled = false;
-    let recovered = false;
-    let subscription;
-    let timer;
-    const params = new URLSearchParams(window.location.search);
-    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-    const linkError = params.get('error_description') || params.get('error') || hash.get('error_description') || hash.get('error');
-    const code = params.get('code');
-    const accessToken = hash.get('access_token');
-    const refreshToken = hash.get('refresh_token');
-    const legacyRecovery = hash.get('type') === 'recovery' && accessToken && refreshToken;
-
-    function markReady() {
-      if (cancelled) return;
-      recovered = true;
-      clearTimeout(timer);
+    // Share one verification promise across development effect replays.
+    if (!verificationRef.current) {
+      const search = window.location.search;
+      const fragment = window.location.hash;
+      // Remove credentials immediately; don't leave them in history.
       window.history.replaceState({}, '', '/reset-password');
-      setPhase('ready');
+      recoveryRef.current = createRecoveryClient();
+      verificationRef.current = verifyRecoveryLink(recoveryRef.current, search, fragment);
     }
 
-    async function boot() {
-      if (linkError || (!code && !legacyRecovery)) {
-        setPhase('invalid');
-        return;
-      }
+    verificationRef.current.then((userId) => {
+      if (!cancelled) setPhase(userId ? 'ready' : 'invalid');
+    }).catch(() => {
+      if (!cancelled) setPhase('invalid');
+    });
 
-      // Browser client automatically exchanges PKCE codes on initialization.
-      // Exchanging the same single-use code again causes valid links to fail.
-      // Legacy recovery hashes are removed before initializing, then handled explicitly.
-      if (legacyRecovery) window.history.replaceState({}, '', '/reset-password');
-      const supabase = createClient();
-      const { data } = supabase.auth.onAuthStateChange((event, session) => {
-        if (event === 'PASSWORD_RECOVERY' && session?.user) markReady();
-      });
-      subscription = data.subscription;
-
-      if (legacyRecovery) {
-        const { data: sessionData, error: sessionError } = await supabase.auth.setSession({
-          access_token: accessToken,
-          refresh_token: refreshToken,
-        });
-        if (cancelled) return;
-        if (sessionError || !sessionData?.session?.user) setPhase('invalid');
-        else markReady();
-        return;
-      }
-
-      // Do not accept an unrelated existing session as proof of password recovery.
-      // PASSWORD_RECOVERY is emitted when the SDK successfully exchanges the code.
-      if (!recovered && !cancelled) {
-        timer = window.setTimeout(() => {
-          if (!cancelled && !recovered) setPhase('invalid');
-        }, 15000);
-      }
-    }
-
-    boot().catch(() => { if (!cancelled && !recovered) setPhase('invalid'); });
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-      subscription?.unsubscribe();
-    };
+    return () => { cancelled = true; };
   }, []);
 
   async function handleSubmit(e) {
@@ -96,7 +55,8 @@ export default function ResetPasswordPage() {
     }
     setLoading(true);
     try {
-      const supabase = createClient();
+      const supabase = recoveryRef.current;
+      if (!supabase) throw new Error('Please request a new reset link.');
       const { error: err } = await supabase.auth.updateUser({ password });
       if (err) throw err;
       const {
@@ -112,7 +72,7 @@ export default function ResetPasswordPage() {
       router.replace('/login?passwordReset=1');
       router.refresh();
     } catch (err) {
-      setError(err?.message || 'Could not update the password.');
+      setError(err?.message || 'Could not update the password. Please request a new link if needed.');
     } finally {
       setLoading(false);
     }
@@ -125,7 +85,7 @@ export default function ResetPasswordPage() {
         {phase === 'checking' && <p className="auth-panel-sub">Confirming your reset link…</p>}
         {phase === 'invalid' && (
           <>
-            <p className="auth-panel-sub">This reset link is invalid or has expired.</p>
+            <p className="auth-panel-sub">This reset link is invalid, has expired, or was already used. Please request a new one.</p>
             <p className="auth-footer">
               <Link href="/forgot-password">Request a new link</Link>
             </p>

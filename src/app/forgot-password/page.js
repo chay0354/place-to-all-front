@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { createClient } from '@/lib/supabase/client';
+import { createRecoveryClient } from '@/lib/supabase/recovery';
 import { useQueryParam } from '@/lib/use-query-param';
 import { AuthScreen } from '@/components/AuthScreen';
 import '../register/register.css';
@@ -32,7 +32,7 @@ export default function ForgotPasswordPage() {
     }
     setLoading(true);
     try {
-      const supabase = createClient();
+      const supabase = createRecoveryClient();
       // Keep the recovery destination fixed for Supabase's redirect allow-list.
       const redirectTo = `${window.location.origin}/reset-password`;
       const { error: err } = await supabase.auth.resetPasswordForEmail(trimmed, { redirectTo });
@@ -63,7 +63,7 @@ export default function ForgotPasswordPage() {
         {sent ? (
           <div className="alert alert-success">
             If an account exists for {email.trim().toLowerCase()}, a reset link is on its way. The link expires after a
-            short time. Open it in the same browser you used to request it, and check your spam folder if needed.
+            short time. You can open it on your phone or computer. Check your spam folder if needed.
             <p><button type="button" className="btn btn-primary" onClick={() => { setSent(false); setError(''); }}>Request another link</button></p>
           </div>
         ) : (
