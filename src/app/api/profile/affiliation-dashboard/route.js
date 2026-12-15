@@ -19,7 +19,9 @@ export async function GET() {
     } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    return proxyBackendGet('/api/profile/affiliation-dashboard', user.id);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    return proxyBackendGet('/api/profile/affiliation-dashboard', user.id, session.access_token);
   } catch (e) {
     return NextResponse.json(
       { error: 'Affiliation dashboard proxy failed', message: e?.message || String(e) },

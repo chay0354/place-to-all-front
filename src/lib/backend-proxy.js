@@ -14,7 +14,7 @@ function misconfiguredOnVercel() {
  * GET proxy from Next Route Handler to Express API with X-User-Id.
  * @param {string} apiPath - e.g. /api/wallets or /api/wallets?_t=123
  */
-export async function proxyBackendGet(apiPath, userId) {
+export async function proxyBackendGet(apiPath, userId, accessToken) {
   const bad = misconfiguredOnVercel();
   if (bad) {
     return NextResponse.json({ error: 'Server configuration', detail: bad }, { status: 503 });
@@ -24,7 +24,7 @@ export async function proxyBackendGet(apiPath, userId) {
   let res;
   try {
     res = await fetch(joinBackendUrl(path), {
-      headers: { 'X-User-Id': userId },
+      headers: { 'X-User-Id': userId, ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
       cache: 'no-store',
     });
   } catch (e) {

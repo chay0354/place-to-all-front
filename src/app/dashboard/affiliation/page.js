@@ -317,32 +317,16 @@ export default function AffiliationDashboardPage() {
     [downline?.members],
   );
 
-  const feesByMember = useMemo(() => {
-    return members.reduce((acc, m) => {
-      const flows = Array.isArray(m.fee_flows) ? m.fee_flows : [];
-      acc[m.id] = {
-        total: flows.reduce((sum, f) => sum + (Number(f.amount) || 0), 0),
-        toMe: flows.reduce((sum, f) => (f?.receiver?.id === user?.id ? sum + (Number(f.amount) || 0) : sum), 0),
-      };
-      return acc;
-    }, {});
-  }, [members, user?.id]);
-
   const txRows = useMemo(
     () =>
       members.flatMap((m) =>
-        (m.transactions || []).map((tx) => ({
+        (m.transactions || []).filter((tx) => MOVEMENT_TYPES.has(tx.type)).map((tx) => ({
           ...tx,
-          memberId: m.id,
           memberEmail: m.email || m.display_name || m.username || 'Unknown user',
-          memberRole: m.role,
-          feeCollectedToMe: feesByMember[m.id]?.toMe || 0,
-          totalFee: feesByMember[m.id]?.total || 0,
         })),
       ),
-    [members, feesByMember],
+    [members],
   );
-
 
   const downlineVolume = useMemo(
     () =>
@@ -374,15 +358,17 @@ export default function AffiliationDashboardPage() {
 
   const feesCollectedByYou = useMemo(
     () =>
-      members
-        .flatMap((m) => m.fee_flows || [])
-        .reduce((sum, row) => (row?.receiver?.id === user?.id ? sum + (Number(row.amount) || 0) : sum), 0),
-    [members, user?.id],
+      downline?.feesCollectedByYou != null
+        ? Number(downline.feesCollectedByYou) || 0
+        : members
+            .flatMap((m) => m.fee_flows || [])
+            .reduce((sum, row) => (row?.receiver?.id === user?.id ? sum + (Number(row.amount) || 0) : sum), 0),
+    [downline?.feesCollectedByYou, members, user?.id],
   );
 
   const totalAgents = members.length;
 
-  const agentCommissionRows = useMemo(() => {
+  const agentTrafficRows = useMemo(() => {
     const nicknameById = Object.fromEntries(
       (teamMembers || []).map((m) => [m.id, (m.nickname || '').trim()]).filter(([, nick]) => nick),
     );
@@ -410,13 +396,13 @@ export default function AffiliationDashboardPage() {
 
     const rows = pool.map((m) => {
       const network = members.filter((other) => other.id === m.id || isUnder(other.id, m.id));
-      const toMe = network.reduce((sum, other) => sum + (feesByMember[other.id]?.toMe || 0), 0);
-      const payouts = network.reduce(
-        (sum, other) =>
-          sum +
-          (other.fee_flows || []).filter((f) => f?.receiver?.id === user?.id).length,
-        0,
-      );
+      const trafficTx = new Map();
+      for (const other of network) {
+        for (const tx of other.transactions || []) {
+          if (MOVEMENT_TYPES.has(tx.type)) trafficTx.set(tx.id, tx);
+        }
+      }
+      const traffic = [...trafficTx.values()].reduce((sum, tx) => sum + Math.abs(Number(tx.amount) || 0), 0);
       const label =
         nicknameById[m.id] || m.display_name || m.username || m.email || (isSuperManager ? 'Agent' : 'Member');
       const earnPercent = earnById[m.id] != null ? earnById[m.id] : takePercent;
@@ -426,20 +412,18 @@ export default function AffiliationDashboardPage() {
         email: m.email || '',
         role: m.role,
         created_at: m.created_at,
-        toMe,
+        traffic,
         people: Math.max(0, network.length - 1),
-        payouts,
+        transactions: trafficTx.size,
         earnPercent,
         earnIsCustom: earnById[m.id] != null,
       };
     });
 
-    rows.sort((a, b) => b.toMe - a.toMe || a.label.localeCompare(b.label));
-    const peak = Math.max(...rows.map((r) => r.toMe), 0) || 1;
-    return rows.map((r, i) => ({ ...r, rank: i + 1, share: (r.toMe / peak) * 100 }));
-  }, [members, feesByMember, teamMembers, user?.id, isSuperManager, takePercent]);
-
-  const agentCommissionTotal = feesCollectedByYou;
+    rows.sort((a, b) => b.traffic - a.traffic || a.label.localeCompare(b.label));
+    const peak = Math.max(...rows.map((r) => r.traffic), 0) || 1;
+    return rows.map((r, i) => ({ ...r, rank: i + 1, share: (r.traffic / peak) * 100 }));
+  }, [members, teamMembers, isSuperManager, takePercent]);
 
   const tableRows = useMemo(
     () => [...txRows].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)),
@@ -493,25 +477,25 @@ export default function AffiliationDashboardPage() {
             <h2 className="aff-section-title">{isSuperManager ? 'Agents under you' : 'Your downline'}</h2>
             <p className="aff-team-hint">
               {isSuperManager
-                ? 'Every agent in your tree, and the commission their network paid you.'
-                : 'Everyone under you, and the commission they paid you.'}
+                ? 'Every agent in your tree, ranked by their network traffic.'
+                : 'Everyone under you, ranked by traffic.'}
             </p>
           </div>
           <div className="aff-agent-board-sum">
-            <span>Commission</span>
-            <strong>{formatUsd(agentCommissionTotal)}</strong>
+            <span>Traffic</span>
+            <strong>{formatUsd(downlineVolume)}</strong>
           </div>
         </div>
 
         {downlineLoading ? (
           <AppLoadingScreen fullScreen={false} className="app-loading-screen--section" size={56} />
-        ) : !agentCommissionRows.length ? (
+        ) : !agentTrafficRows.length ? (
           <div className="aff-empty-card">
             {isSuperManager ? 'No agents under you yet.' : 'No one in your downline yet.'}
           </div>
         ) : (
           <ul className="aff-agent-list">
-            {agentCommissionRows.map((row) => (
+            {agentTrafficRows.map((row) => (
               <li key={row.id} className="aff-agent-row">
                 <div className="aff-agent-row-main">
                   <span className={`aff-agent-rank${row.rank <= 3 ? ` aff-agent-rank--${row.rank}` : ''}`}>
@@ -531,8 +515,8 @@ export default function AffiliationDashboardPage() {
                     </span>
                   </div>
                   <div className="aff-agent-pay">
-                    <strong>{formatUsd(row.toMe)}</strong>
-                    <span>{row.payouts} {row.payouts === 1 ? 'payout' : 'payouts'}</span>
+                    <strong>{formatUsd(row.traffic)}</strong>
+                    <span>{row.transactions} {row.transactions === 1 ? 'transaction' : 'transactions'}</span>
                   </div>
                 </div>
                 <div className="aff-agent-rate-row">
@@ -551,7 +535,7 @@ export default function AffiliationDashboardPage() {
                   )}
                 </div>
                 <div className="aff-agent-track" aria-hidden>
-                  <div className="aff-agent-fill" style={{ width: `${Math.max(row.share, row.toMe > 0 ? 6 : 0)}%` }} />
+                  <div className="aff-agent-fill" style={{ width: `${Math.max(row.share, row.traffic > 0 ? 6 : 0)}%` }} />
                 </div>
               </li>
             ))}
@@ -928,8 +912,7 @@ export default function AffiliationDashboardPage() {
                     <span title={toLabel}>{truncateMiddle(toLabel, 18, 8)}</span>
                   </div>
                   <div className="aff-tx-meta">
-                    <span>Fee to you ${Number(row.feeCollectedToMe || 0).toFixed(2)}</span>
-                    <span>Total fees ${Number(row.totalFee || 0).toFixed(2)}</span>
+                    <span>{row.description || row.type}</span>
                   </div>
                 </li>
               );
