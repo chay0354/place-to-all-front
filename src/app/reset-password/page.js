@@ -5,12 +5,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { clearPinUnlocked } from '@/lib/quick-pin-session';
-import { useQueryParam } from '@/lib/use-query-param';
 import { AuthScreen } from '@/components/AuthScreen';
 import '../register/register.css';
 
 export default function ResetPasswordPage() {
-  const nextPath = useQueryParam('next') || '';
   const router = useRouter();
   const [phase, setPhase] = useState('checking');
   const [password, setPassword] = useState('');
@@ -22,74 +20,72 @@ export default function ResetPasswordPage() {
   useEffect(() => {
     let cancelled = false;
     let recovered = false;
-    const supabase = createClient();
+    let subscription;
+    let timer;
+    const params = new URLSearchParams(window.location.search);
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const linkError = params.get('error_description') || params.get('error') || hash.get('error_description') || hash.get('error');
+    const code = params.get('code');
+    const accessToken = hash.get('access_token');
+    const refreshToken = hash.get('refresh_token');
+    const legacyRecovery = hash.get('type') === 'recovery' && accessToken && refreshToken;
 
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+    function markReady() {
       if (cancelled) return;
-      if (event === 'PASSWORD_RECOVERY') {
-        recovered = true;
-        setPhase('ready');
-      }
-    });
+      recovered = true;
+      clearTimeout(timer);
+      window.history.replaceState({}, '', '/reset-password');
+      setPhase('ready');
+    }
 
     async function boot() {
-      const params = new URLSearchParams(window.location.search);
-      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-      const linkError =
-        params.get('error_description') || params.get('error') || hash.get('error_description') || hash.get('error');
-      if (linkError) {
+      if (linkError || (!code && !legacyRecovery)) {
         setPhase('invalid');
         return;
       }
-      const accessToken = hash.get('access_token');
-      const refreshToken = hash.get('refresh_token');
-      if (hash.get('type') === 'recovery' && accessToken && refreshToken) {
-        recovered = true;
-        const { error: sessionError } = await supabase.auth.setSession({
+
+      // Browser client automatically exchanges PKCE codes on initialization.
+      // Exchanging the same single-use code again causes valid links to fail.
+      // Legacy recovery hashes are removed before initializing, then handled explicitly.
+      if (legacyRecovery) window.history.replaceState({}, '', '/reset-password');
+      const supabase = createClient();
+      const { data } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'PASSWORD_RECOVERY' && session?.user) markReady();
+      });
+      subscription = data.subscription;
+
+      if (legacyRecovery) {
+        const { data: sessionData, error: sessionError } = await supabase.auth.setSession({
           access_token: accessToken,
           refresh_token: refreshToken,
         });
         if (cancelled) return;
-        if (sessionError) {
-          setPhase('invalid');
-          return;
-        }
-        const next = params.get('next');
-        const clean = next ? `/reset-password?next=${encodeURIComponent(next)}` : '/reset-password';
-        window.history.replaceState({}, '', clean);
-        setPhase('ready');
+        if (sessionError || !sessionData?.session?.user) setPhase('invalid');
+        else markReady();
         return;
       }
-      const code = params.get('code');
-      if (code) {
-        const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-        if (cancelled) return;
-        if (exchangeError) {
-          setPhase('invalid');
-          return;
-        }
-        const next = params.get('next');
-        const clean = next ? `/reset-password?next=${encodeURIComponent(next)}` : '/reset-password';
-        window.history.replaceState({}, '', clean);
-        recovered = true;
-        setPhase('ready');
-        return;
+
+      // Do not accept an unrelated existing session as proof of password recovery.
+      // PASSWORD_RECOVERY is emitted when the SDK successfully exchanges the code.
+      if (!recovered && !cancelled) {
+        timer = window.setTimeout(() => {
+          if (!cancelled && !recovered) setPhase('invalid');
+        }, 15000);
       }
-      window.setTimeout(() => {
-        if (!cancelled && !recovered) setPhase('invalid');
-      }, 800);
     }
 
-    boot();
+    boot().catch(() => { if (!cancelled && !recovered) setPhase('invalid'); });
     return () => {
       cancelled = true;
-      sub.subscription.unsubscribe();
+      clearTimeout(timer);
+      subscription?.unsubscribe();
     };
   }, []);
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
+    if (phase !== 'ready' || loading) return;
     if (password.length < 6) {
       setError('Password must be at least 6 characters.');
       return;
@@ -107,8 +103,13 @@ export default function ResetPasswordPage() {
         data: { user },
       } = await supabase.auth.getUser();
       if (user?.id) clearPinUnlocked(user.id);
-      const dest = nextPath.startsWith('/') ? nextPath : '/dashboard';
-      router.push(dest);
+      // Revoke refresh sessions and require a fresh login with the new password.
+      const { error: signOutError } = await supabase.auth.signOut({ scope: 'global' });
+      if (signOutError) {
+        setPhase('success');
+        return;
+      }
+      router.replace('/login?passwordReset=1');
       router.refresh();
     } catch (err) {
       setError(err?.message || 'Could not update the password.');
@@ -128,6 +129,12 @@ export default function ResetPasswordPage() {
             <p className="auth-footer">
               <Link href="/forgot-password">Request a new link</Link>
             </p>
+          </>
+        )}
+        {phase === 'success' && (
+          <>
+            <p className="auth-panel-sub">Your password was updated. Please sign in again.</p>
+            <p className="auth-footer"><Link href="/login?passwordReset=1">Back to log in</Link></p>
           </>
         )}
         {phase === 'ready' && (

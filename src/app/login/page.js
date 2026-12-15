@@ -22,7 +22,7 @@ function formatLoginError(err) {
     lower.includes('invalid credentials') ||
     code === 'invalid_credentials'
   ) {
-    return 'Invalid email or password. Check spelling and caps lock, or reset your password in Supabase if needed.';
+    return 'Invalid email or password. Check spelling and caps lock, or select Forgot password? to reset it.';
   }
   return raw || 'Login failed. Check your email and password.';
 }
@@ -36,6 +36,7 @@ import './login.css';
 
 function LoginPageContent() {
   const nextPath = useQueryParam('next');
+  const passwordReset = useQueryParam('passwordReset') === '1';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -74,7 +75,9 @@ function LoginPageContent() {
   }
 
   const canSubmit = email.trim().length > 0 && password.length > 0 && !loading;
-  const forgotHref = nextPath ? `/forgot-password?next=${encodeURIComponent(nextPath)}` : '/forgot-password';
+  const forgotParams = new URLSearchParams();
+  if (nextPath?.startsWith('/') && !nextPath.startsWith('//') && !nextPath.includes('\\')) forgotParams.set('next', nextPath);
+  const forgotHref = '/forgot-password' + (forgotParams.size ? `?${forgotParams.toString()}` : '');
   const registerHref = nextPath ? `/register?next=${encodeURIComponent(nextPath)}` : '/register';
 
   return (
@@ -101,6 +104,7 @@ function LoginPageContent() {
       <main className="login-panel">
         <h2>Log in</h2>
         <p className="login-panel-sub">Welcome back. Use the email on your account.</p>
+        {passwordReset && <p role="status" className="login-panel-sub">Password updated. Sign in with your new password.</p>}
         <form onSubmit={handleSubmit} className="login-form">
           <div className="login-field">
             <label className="login-field-label" htmlFor="login-email">
@@ -163,8 +167,13 @@ function LoginPageContent() {
               </button>
             </div>
           </div>
-          <Link href={forgotHref} className="login-forgot">
-            Forgot your password?
+          <Link href={forgotHref} className="login-forgot" onClick={() => {
+            try {
+              if (email.trim()) sessionStorage.setItem('pta-reset-email', email.trim());
+              else sessionStorage.removeItem('pta-reset-email');
+            } catch {}
+          }}>
+            Forgot password?
           </Link>
           {error && <div className="alert alert-error">{error}</div>}
           <button type="submit" className="login-submit" disabled={!canSubmit}>

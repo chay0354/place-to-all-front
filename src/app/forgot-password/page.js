@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { useQueryParam } from '@/lib/use-query-param';
@@ -14,6 +14,14 @@ export default function ForgotPasswordPage() {
   const [sent, setSent] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    try {
+      const remembered = sessionStorage.getItem('pta-reset-email');
+      if (remembered) setEmail((current) => current || remembered);
+      sessionStorage.removeItem('pta-reset-email');
+    } catch {}
+  }, []);
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
@@ -25,20 +33,21 @@ export default function ForgotPasswordPage() {
     setLoading(true);
     try {
       const supabase = createClient();
-      const next = nextPath.startsWith('/') ? nextPath : '/dashboard';
-      const redirectTo = `${window.location.origin}/reset-password?next=${encodeURIComponent(next)}`;
+      // Keep the recovery destination fixed for Supabase's redirect allow-list.
+      const redirectTo = `${window.location.origin}/reset-password`;
       const { error: err } = await supabase.auth.resetPasswordForEmail(trimmed, { redirectTo });
       if (err) throw err;
       setSent(true);
     } catch (err) {
-      const msg = err?.message || 'Could not send the reset email.';
-      setError(msg);
+      const rateLimited = err?.status === 429 || /rate limit|too many/i.test(err?.message || '');
+      setError(rateLimited ? 'Please wait a minute before requesting another link.' : 'Could not send a reset link. Please try again.');
     } finally {
       setLoading(false);
     }
   }
 
-  const loginHref = nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : '/login';
+  const safeNext = nextPath.startsWith('/') && !nextPath.startsWith('//') && !nextPath.includes('\\') ? nextPath : '';
+  const loginHref = safeNext ? `/login?next=${encodeURIComponent(safeNext)}` : '/login';
 
   return (
     <AuthScreen
@@ -54,7 +63,8 @@ export default function ForgotPasswordPage() {
         {sent ? (
           <div className="alert alert-success">
             If an account exists for {email.trim().toLowerCase()}, a reset link is on its way. The link expires after a
-            short time.
+            short time. Open it in the same browser you used to request it, and check your spam folder if needed.
+            <p><button type="button" className="btn btn-primary" onClick={() => { setSent(false); setError(''); }}>Request another link</button></p>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="auth-form">
