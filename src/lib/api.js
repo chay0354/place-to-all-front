@@ -472,3 +472,10 @@ export async function addCardToApplePay(userId, accessToken) {
     accessToken,
   );
 }
+
+export async function adminCreateAgent(userId, payload, accessToken) {
+  return apiRequest('/api/admin/users', { method: 'POST', userId, body: JSON.stringify(payload) }, accessToken);
+}
+export async function adminUpdateUser(userId, targetId, payload, accessToken) {
+  return apiRequest('/api/admin/users/' + encodeURIComponent(targetId), { method: 'PATCH', userId, body: JSON.stringify(payload) }, accessToken);
+}

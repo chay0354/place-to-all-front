@@ -1,475 +1,202 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
-import {
-  adminListAgents,
-  adminListUsers,
-  adminPromoteToSuperAgent,
-  adminPromoteToSuperSuperAgent,
-  adminListRegularUsers,
-} from '@/lib/api';
-import { isAdminOperatorEmail, ADMIN_OPERATOR_EMAIL } from '@/lib/admin-config';
+import { adminListUsers, adminCreateAgent, adminUpdateUser } from '@/lib/api';
+import { isAdminOperatorEmail } from '@/lib/admin-config';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
-import { DashScreenHeader } from '@/components/DashScreenHeader';
+import './admin.css';
 
-function formatLedgerAmount(n) {
-  const x = Number(n) || 0;
-  if (x === 0) return '0';
-  if (Math.abs(x) >= 1) return x.toLocaleString('en-US', { maximumFractionDigits: 8 });
-  return String(x);
+const LABELS = {regular:'Customer', agent:'Agent', super_agent:'Super agent', super_super_agent:'Super super agent', admin:'Admin'};
+const RANK = {regular:0, agent:1, super_agent:2, super_super_agent:3};
+const TIERS = ['agent','super_agent','super_super_agent'];
+const PAGE_SIZE = 20;
+const isAgent = u => TIERS.includes(u.role);
+const title = u => u?.display_name || u?.username || u?.email || 'Unnamed account';
+const roleOf = u => u?.is_operator ? 'admin' : u?.role;
+const roleLabel = role => LABELS[role] || role || 'Unknown';
+const formatDate = value => value ? new Date(value).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) : '—';
+const formatAmount = n => Number(n || 0).toLocaleString('en-US',{maximumFractionDigits:8});
+const queryMatch = (u,q) => !q || [u.id,u.email,u.display_name,u.username,roleLabel(roleOf(u)),u.parent_email,u.parent_display_name].some(v=>String(v||'').toLowerCase().includes(q));
+
+function Icon({ name }) {
+  const paths = {
+    plus:<><path d="M12 5v14M5 12h14"/></>,
+    refresh:<><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 8a7 7 0 0 1 12-2l2 6M4 12l2 6a7 7 0 0 0 12-2"/></>,
+    search:<><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></>,
+    users:<><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v2"/></>,
+    network:<><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M5 16v-4h14v4"/></>,
+    shield:<><path d="m12 3 8 4v5c0 5-4 7-8 9-4-2-8-4-8-9V7z"/><path d="m9 12 2 2 4-4"/></>,
+    arrow:<path d="m15 18-6-6 6-6"/>,
+    chevron:<path d="m9 18 6-6-6-6"/>,
+    close:<path d="m6 6 12 12M18 6 6 18"/>,
+    edit:<><path d="m13 6 5 5M4 20l5-1L20 8l-5-5L4 14z"/></>,
+    link:<><path d="m10 14 4-4M8 16l-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0M16 8l1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0" transform="translate(0 -1) scale(.95)"/></>,
+  };
+  return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
 }
-
-function roleLabel(role) {
-  if (role === 'super_super_agent') return 'Super super';
-  if (role === 'super_agent') return 'Super agent';
-  if (role === 'agent') return 'Agent';
-  if (role === 'regular') return 'Regular';
-  if (role === 'admin') return 'Admin';
-  return role || '—';
+function Badge({role}) { return <span className={'ao-badge ao-role-'+role}>{roleLabel(role)}</span>; }
+function Identity({user}) {
+  const name = title(user);
+  const initials = name.replace(/@.*/,'').split(/[\s._-]+/).filter(Boolean).slice(0,2).map(s=>s[0].toUpperCase()).join('') || '?';
+  return <div className="ao-identity"><span className={'ao-avatar ao-role-'+roleOf(user)}>{initials}</span><div className="ao-identity-copy"><strong>{name}</strong>{user.email && name!==user.email && <small>{user.email}</small>}{!user.profile_exists && <small className="ao-warning-text">Profile not initialized</small>}</div></div>;
 }
-
-function displayName(u) {
-  return u?.email || u?.display_name || u?.username || 'No email';
+function Wallets({wallets}) {
+  const nonzero=(wallets||[]).filter(w=>Number(w.balance)!==0);
+  return nonzero.length ? <div className="ao-wallets">{nonzero.map(w=><span key={w.currency}>{formatAmount(w.balance)} <b>{w.currency}</b></span>)}</div> : <span className="ao-muted">—</span>;
 }
-
-function parentLabel(u) {
-  if (!u?.referred_by_id) return '—';
-  const name = u.parent_email || u.parent_display_name;
-  if (name) return `${name} (${roleLabel(u.parent_role)})`;
-  return u.referred_by_id;
+function ParentName({user, byId}) {
+  if (!user.referred_by_id) return <span className="ao-muted">Unassigned</span>;
+  const parent=byId.get(user.referred_by_id);
+  return parent ? <div className="ao-parent"><strong>{title(parent)}</strong><small>{roleLabel(roleOf(parent))}</small></div> : <span className="ao-warning-text">Missing manager</span>;
 }
-
-function matchesQuery(u, q) {
-  if (!q) return true;
-  const hay = [u.email, u.display_name, u.username, u.id, u.role, u.parent_email, u.referred_by_id]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-  return hay.includes(q);
-}
-
-function LedgerLine({ wallets }) {
-  const list = Array.isArray(wallets) ? wallets : [];
-  if (!list.length) return <span className="admin-muted">No wallets</span>;
-  return (
-    <span className="admin-wallets">
-      {list.map((w) => (
-        <span key={w.currency}>
-          {w.currency} {formatLedgerAmount(w.balance)}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function RoleBadge({ role }) {
-  return <span className={`admin-badge admin-badge--${role || 'regular'}`}>{roleLabel(role)}</span>;
-}
-
-function TreeNode({ node, childrenByParent, query, depth = 0 }) {
-  const kids = childrenByParent[node.id] || [];
-  const q = query.trim().toLowerCase();
-  const selfMatch = matchesQuery(node, q);
-  const childHit = q
-    ? kids.some((k) => matchesQuery(k, q) || hasDescendantMatch(k.id, childrenByParent, q))
-    : false;
-  const [open, setOpen] = useState(depth < 1 || Boolean(q && (selfMatch || childHit)));
-
-  useEffect(() => {
-    if (q && (selfMatch || childHit)) setOpen(true);
-  }, [q, selfMatch, childHit]);
-
-  if (q && !selfMatch && !childHit) return null;
-
-  return (
-    <li className="admin-tree-node">
-      <div className="admin-tree-row">
-        {kids.length ? (
-          <button type="button" className="admin-tree-toggle" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-            {open ? '▾' : '▸'}
-          </button>
-        ) : (
-          <span className="admin-tree-toggle admin-tree-toggle--empty" />
-        )}
-        <RoleBadge role={node.role} />
-        <div className="admin-tree-copy">
-          <strong>{displayName(node)}</strong>
-          <span>
-            {node.invitedCount || 0} under them
-            {node.created_at ? ` · joined ${new Date(node.created_at).toLocaleDateString()}` : ''}
-          </span>
-        </div>
-        <LedgerLine wallets={node.wallets} />
-      </div>
-      {open && kids.length > 0 && (
-        <ul className="admin-tree-children">
-          {kids.map((child) => (
-            <TreeNode key={child.id} node={child} childrenByParent={childrenByParent} query={query} depth={depth + 1} />
-          ))}
-        </ul>
-      )}
-    </li>
-  );
-}
-
-function hasDescendantMatch(id, childrenByParent, q) {
-  const kids = childrenByParent[id] || [];
-  return kids.some((k) => matchesQuery(k, q) || hasDescendantMatch(k.id, childrenByParent, q));
-}
-
-export default function AdminPage() {
-  const router = useRouter();
-  const [loading, setLoading] = useState(true);
-  const [forbidden, setForbidden] = useState(false);
-  const [user, setUser] = useState(null);
-  const [token, setToken] = useState(null);
-  const [users, setUsers] = useState([]);
-  const [listError, setListError] = useState('');
-  const [actionId, setActionId] = useState(null);
-  const [actionMessage, setActionMessage] = useState('');
-  const [query, setQuery] = useState('');
-  const [tab, setTab] = useState('tree');
-
-  useEffect(() => {
-    const supabase = createClient();
-    (async () => {
-      const [{ data: { user: u } }, { data: { session } }] = await Promise.all([
-        supabase.auth.getUser(),
-        supabase.auth.getSession(),
-      ]);
-      setUser(u);
-      setToken(session?.access_token);
-      if (!u) {
-        router.replace('/login?next=/dashboard/admin');
-        setLoading(false);
-      }
-    })();
-  }, [router]);
-
-  useEffect(() => {
-    if (!user?.id) return;
-    if (!isAdminOperatorEmail(user.email)) {
-      setForbidden(true);
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        setForbidden(false);
-        try {
-          const data = await adminListUsers(user.id, token);
-          const list = Array.isArray(data?.users) ? data.users : Array.isArray(data) ? data : [];
-          if (!cancelled) setUsers(list);
-        } catch {
-          const [agentList, regList] = await Promise.all([
-            adminListAgents(user.id, token),
-            adminListRegularUsers(user.id, token).catch(() => []),
-          ]);
-          const merged = [...(Array.isArray(agentList) ? agentList : []), ...(Array.isArray(regList) ? regList : [])];
-          const byId = Object.fromEntries(merged.map((r) => [r.id, r]));
-          if (!cancelled) {
-            setUsers(
-              merged.map((row) => {
-                const parent = row.referred_by_id ? byId[row.referred_by_id] : null;
-                return {
-                  ...row,
-                  parent_email: parent?.email || null,
-                  parent_role: parent?.role || null,
-                  parent_display_name: parent?.display_name || parent?.username || null,
-                };
-              }),
-            );
-          }
-        }
-      } catch (e) {
-        if (!cancelled) {
-          setListError(e?.message || 'Failed to load users');
-          setUsers([]);
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.id, user?.email, token]);
-
-  const byId = useMemo(() => Object.fromEntries(users.map((u) => [u.id, u])), [users]);
-
-  const childrenByParent = useMemo(() => {
-    const m = {};
-    for (const u of users) {
-      if (!u.referred_by_id) continue;
-      if (!m[u.referred_by_id]) m[u.referred_by_id] = [];
-      m[u.referred_by_id].push(u);
-    }
-    for (const k of Object.keys(m)) {
-      m[k].sort((a, b) => String(a.email || '').localeCompare(String(b.email || '')));
-    }
-    return m;
-  }, [users]);
-
-  const roots = useMemo(() => {
-    return users
-      .filter((u) => !u.referred_by_id || !byId[u.referred_by_id])
-      .sort((a, b) => {
-        const rank = { super_super_agent: 0, super_agent: 1, agent: 2, admin: 3, regular: 4 };
-        return (rank[a.role] ?? 9) - (rank[b.role] ?? 9) || String(a.email || '').localeCompare(String(b.email || ''));
-      });
-  }, [users, byId]);
-
-  const counts = useMemo(() => {
-    const c = { total: users.length, regular: 0, agent: 0, super_agent: 0, super_super_agent: 0, admin: 0, unattached: 0 };
-    for (const u of users) {
-      if (c[u.role] != null) c[u.role] += 1;
-      if (!u.referred_by_id) c.unattached += 1;
-    }
-    return c;
-  }, [users]);
-
-  const filteredUsers = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return users.filter((u) => matchesQuery(u, q));
-  }, [users, query]);
-
-  const agents = users.filter((r) => r.role === 'agent');
-  const superAgents = users.filter((r) => r.role === 'super_agent');
-
-  async function promote(targetUserId) {
-    if (!user?.id || !token) return;
-    if (!window.confirm('Promote this user to super agent?')) return;
-    setActionId(targetUserId);
-    setActionMessage('');
-    try {
-      await adminPromoteToSuperAgent(user.id, targetUserId, token);
-      setActionMessage('Promoted to super agent.');
-      setUsers((prev) => prev.map((r) => (r.id === targetUserId ? { ...r, role: 'super_agent' } : r)));
-    } catch (e) {
-      setActionMessage(e?.message || 'Failed');
-    } finally {
-      setActionId(null);
-    }
+function descendantIds(id, children) {
+  const seen=new Set([id]), queue=[id];
+  for(let i=0;i<queue.length;i++) for(const child of children.get(queue[i])||[]) {
+    if(!seen.has(child.id)) {seen.add(child.id);queue.push(child.id);}
   }
-
-  async function promoteToSuperSuper(targetUserId) {
-    if (!user?.id || !token) return;
-    if (!window.confirm('Promote this user to super super agent?')) return;
-    setActionId(targetUserId);
-    setActionMessage('');
-    try {
-      await adminPromoteToSuperSuperAgent(user.id, targetUserId, token);
-      setActionMessage('Promoted to super super agent.');
-      setUsers((prev) => prev.map((r) => (r.id === targetUserId ? { ...r, role: 'super_super_agent' } : r)));
-    } catch (e) {
-      setActionMessage(e?.message || 'Failed');
-    } finally {
-      setActionId(null);
-    }
-  }
-
-  if (loading) return <AppLoadingScreen />;
-
-  if (forbidden) {
-    return (
-      <div className="page dash-screen">
-        <DashScreenHeader title="Admin" backHref="/dashboard/account" />
-        <div className="card card-lg">
-          <p style={{ color: 'var(--text-muted)' }}>
-            Admin tools are only available when signed in as <strong>{ADMIN_OPERATOR_EMAIL}</strong>.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="page dash-screen admin-page">
-      <DashScreenHeader title="Admin" backHref="/dashboard/account" />
-
-      <p className="admin-signed">Signed in as {user?.email}</p>
-
-      <section className="admin-stats" aria-label="User counts">
-        <div className="admin-stat">
-          <span>All users</span>
-          <strong>{counts.total}</strong>
-        </div>
-        <div className="admin-stat">
-          <span>Super super</span>
-          <strong>{counts.super_super_agent}</strong>
-        </div>
-        <div className="admin-stat">
-          <span>Super agents</span>
-          <strong>{counts.super_agent}</strong>
-        </div>
-        <div className="admin-stat">
-          <span>Agents</span>
-          <strong>{counts.agent}</strong>
-        </div>
-        <div className="admin-stat">
-          <span>Regular</span>
-          <strong>{counts.regular}</strong>
-        </div>
-        <div className="admin-stat">
-          <span>No parent</span>
-          <strong>{counts.unattached}</strong>
-        </div>
-      </section>
-
-      <label className="admin-search">
-        <span className="sr-only">Search users</span>
-        <input
-          className="form-input"
-          type="search"
-          placeholder="Search email, name, role, parent…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </label>
-
-      {listError && <div className="alert alert-error">{listError}</div>}
-      {actionMessage && <p className="admin-action-msg">{actionMessage}</p>}
-
-      <div className="admin-tabs" role="tablist">
-        <button type="button" className={tab === 'tree' ? 'active' : ''} onClick={() => setTab('tree')}>
-          Network tree
-        </button>
-        <button type="button" className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>
-          All users
-        </button>
-        <button type="button" className={tab === 'promote' ? 'active' : ''} onClick={() => setTab('promote')}>
-          Promote
-        </button>
-      </div>
-
-      {tab === 'tree' && (
-        <section className="admin-panel">
-          <h2 className="admin-h2">Who sits under whom</h2>
-          <p className="admin-hint">Roots first (no parent, or parent missing). Expand a row to see everyone they invited.</p>
-          {!roots.length ? (
-            <p className="admin-muted">No users yet.</p>
-          ) : (
-            <ul className="admin-tree">
-              {roots.map((node) => (
-                <TreeNode key={node.id} node={node} childrenByParent={childrenByParent} query={query} />
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
-      {tab === 'all' && (
-        <section className="admin-panel">
-          <h2 className="admin-h2">All users ({filteredUsers.length})</h2>
-          <p className="admin-hint">Parent is the person whose invite link they used — shown as email, not a raw ID.</p>
-          <div className="admin-table-wrap">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>User</th>
-                  <th>Role</th>
-                  <th>Under</th>
-                  <th>Invited</th>
-                  <th>Joined</th>
-                  <th>Ledger</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredUsers.map((u) => (
-                  <tr key={u.id}>
-                    <td>
-                      <strong>{displayName(u)}</strong>
-                      {(u.display_name || u.username) && u.email ? (
-                        <div className="admin-muted">{u.display_name || u.username}</div>
-                      ) : null}
-                    </td>
-                    <td>
-                      <RoleBadge role={u.role} />
-                    </td>
-                    <td className="admin-parent-cell">{parentLabel(u)}</td>
-                    <td>{u.invitedCount || 0}</td>
-                    <td>{u.created_at ? new Date(u.created_at).toLocaleDateString() : '—'}</td>
-                    <td>
-                      <LedgerLine wallets={u.wallets} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-
-      {tab === 'promote' && (
-        <section className="admin-panel">
-          <h2 className="admin-h2">Promote roles</h2>
-          <p className="admin-hint">
-            Agent → super agent only if they have 0 invites. Super agent → super super can be done anytime.
-          </p>
-
-          <h3 className="admin-h3">Super agents ({superAgents.length})</h3>
-          {!superAgents.length ? (
-            <p className="admin-muted">None yet.</p>
-          ) : (
-            <ul className="admin-promote-list">
-              {superAgents.map((a) => (
-                <li key={a.id} className="admin-promote-card">
-                  <div>
-                    <RoleBadge role={a.role} />
-                    <strong>{displayName(a)}</strong>
-                    <span className="admin-muted">
-                      Under {parentLabel(a)} · {a.invitedCount || 0} invited
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={actionId === a.id}
-                    onClick={() => promoteToSuperSuper(a.id)}
-                  >
-                    {actionId === a.id ? 'Working…' : 'Promote to super super'}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <h3 className="admin-h3">Agents ({agents.length})</h3>
-          {!agents.length ? (
-            <p className="admin-muted">No agent accounts.</p>
-          ) : (
-            <ul className="admin-promote-list">
-              {agents.map((a) => {
-                const invited = Number(a.invitedCount) || 0;
-                const canPromote = invited === 0;
-                return (
-                  <li key={a.id} className="admin-promote-card">
-                    <div>
-                      <RoleBadge role={a.role} />
-                      <strong>{displayName(a)}</strong>
-                      <span className="admin-muted">
-                        Under {parentLabel(a)} · {invited} invited
-                        {canPromote ? ' · can promote' : ' · cannot promote yet'}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={actionId === a.id || !canPromote}
-                      onClick={() => promote(a.id)}
-                    >
-                      {actionId === a.id ? 'Working…' : 'Promote to super agent'}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      )}
+  return seen;
+}
+function TreeNode({node,children,visible,query,depth=0,ancestors=[],onEdit}) {
+  const [expanded,setExpanded]=useState(depth===0);
+  if(ancestors.includes(node.id)|| (query&&!visible.has(node.id))) return null;
+  const kids=(children.get(node.id)||[]).filter(c=>!ancestors.includes(c.id)&&c.id!==node.id&&(!query||visible.has(c.id)));
+  const open=query ? true : expanded;
+  return <li className="ao-tree-node">
+    <div className="ao-tree-row">
+      <button className={'ao-tree-toggle'+(open?' is-open':'')} type="button" aria-label={open?'Collapse members':'Expand members'} aria-expanded={open} disabled={!kids.length||Boolean(query)} onClick={()=>setExpanded(v=>!v)}>{kids.length?<Icon name="chevron"/>:<span className="ao-tree-dot"/>}</button>
+      <Identity user={node}/>
+      <Badge role={roleOf(node)}/>
+      <span className="ao-member-count">{node.invitedCount||0} direct</span>
+      {!node.is_operator&&node.role!=='admin'&&<button className="ao-icon-btn" type="button" aria-label={'Edit '+title(node)} title="Edit account" onClick={()=>onEdit(node)}><Icon name="edit"/></button>}
     </div>
-  );
+    {open&&kids.length>0&&<ul className="ao-tree-children">{kids.map(k=><TreeNode key={k.id} node={k} children={children} visible={visible} query={query} depth={depth+1} ancestors={[...ancestors,node.id]} onEdit={onEdit}/>)}</ul>}
+  </li>;
+}
+function Editor({user,users,children,onClose,onSave}) {
+  const dialog=useRef(null);
+  const creating=!user;
+  const [role,setRole]=useState(user?.role||'agent');
+  const [parent,setParent]=useState(user?.referred_by_id||'');
+  const [name,setName]=useState('');
+  const [email,setEmail]=useState('');
+  const [password,setPassword]=useState('');
+  const [approved,setApproved]=useState(false);
+  const [managerQuery,setManagerQuery]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const excluded=useMemo(()=>user?descendantIds(user.id,children):new Set(),[user,children]);
+  const candidates=users.filter(u=>!u.is_operator&&!excluded.has(u.id)&&RANK[u.role]>RANK[role]);
+  const choices=candidates.filter(u=>u.id===parent||queryMatch(u,managerQuery.trim().toLowerCase()));
+  const invalidParent=parent&&!candidates.some(u=>u.id===parent);
+  const incompatibleChildren=user&&role!==user.role&&(children.get(user.id)||[]).some(u=>(RANK[u.role]??99)>=RANK[role]);
+  const blockedPromotion=user?.role==='agent'&&RANK[role]>1&&(user.invitedCount||0)>0;
+  useEffect(()=>{const el=dialog.current;el.showModal();return()=>{if(el.open)el.close();};},[]);
+  function changeRole(value) {
+    setRole(value);setManagerQuery('');
+    if(parent&&!users.some(u=>u.id===parent&&!u.is_operator&&!excluded.has(u.id)&&RANK[u.role]>RANK[value]))setParent('');
+  }
+  async function submit(e) {
+    e.preventDefault();if(busy||invalidParent||incompatibleChildren||blockedPromotion)return;
+    setBusy(true);setError('');
+    try {await onSave(creating?{email,name,password,approved,role,parentId:parent||null}:{id:user.id,role,parentId:parent||null,expectedRole:user.role,expectedParent:user.referred_by_id||null});}
+    catch(e){setError(e.message||'Unable to save. Please try again.');}
+    finally{setBusy(false);}
+  }
+  return <dialog ref={dialog} className="ao-dialog" onCancel={e=>{e.preventDefault();if(!busy)onClose();}} aria-labelledby="ao-editor-title">
+    <form onSubmit={submit} className="ao-editor">
+      <div className="ao-editor-head"><div><h2 id="ao-editor-title">{creating?'Create agent':'Edit account'}</h2><p>{creating?'Create a login and assign its place in the network.':title(user)}</p></div><button type="button" className="ao-icon-btn" aria-label="Close" disabled={busy} onClick={onClose}><Icon name="close"/></button></div>
+      {creating&&<div className="ao-form-grid"><label>Full name / company<input required minLength={2} maxLength={100} value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Alex Morgan"/></label><label>Email address<input required type="email" maxLength={254} value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@company.com" autoComplete="off"/></label></div>}
+      <fieldset className="ao-tier-field"><legend>Account role</legend><div className="ao-tier-options">{(creating?TIERS:['regular',...TIERS]).map(t=><label key={t} className={'ao-tier-option'+(role===t?' selected':'')}><input type="radio" name="role" value={t} checked={role===t} onChange={()=>changeRole(t)}/><span><Badge role={t}/><small>{{regular:'Wallet customer',agent:'Manages customers',super_agent:'Manages agents',super_super_agent:'Top-level network'}[t]}</small></span></label>)}</div></fieldset>
+      <label>Assigned manager {role==='super_super_agent'&&<small>Top-level account</small>}
+        {role!=='super_super_agent'&&candidates.length>6&&<input type="search" placeholder="Find a manager by name or email" value={managerQuery} onChange={e=>setManagerQuery(e.target.value)}/>}
+        <select value={parent} onChange={e=>setParent(e.target.value)} disabled={role==='super_super_agent'&&!invalidParent}>
+          <option value="">None — top level / unassigned</option>
+          {invalidParent&&<option value={parent}>Current manager is missing or incompatible</option>}
+          {choices.map(u=><option key={u.id} value={u.id}>{title(u)} · {roleLabel(u.role)}{u.email&&title(u)!==u.email?' · '+u.email:''}</option>)}
+        </select>
+        <small>Only a higher agent tier can be selected. Self-links and descendants are excluded.</small>
+      </label>
+      {creating?<><label>Initial password <small>Optional</small><input type="password" autoComplete="new-password" minLength={12} maxLength={72} value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 12 characters"/><small>Leave blank to let the agent set a password using Forgot password. No email is automatically sent.</small></label><label className="ao-approval"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)} required/><span>I have verified this email, approved the company and authorized account creation.</span></label></>:<p className="ao-notice"><Icon name="shield"/> Role and manager changes apply to future affiliate activity. Existing balances and transaction history are not changed.</p>}
+      {(invalidParent||incompatibleChildren||blockedPromotion)&&<p className="ao-error" role="alert">{invalidParent?'Select a valid manager or remove the assignment.':blockedPromotion?'This agent has invited users. Reassign them before promotion.':'Reassign incompatible direct members before changing this role.'}</p>}
+      {error&&<p className="ao-error" role="alert">{error}</p>}
+      <footer className="ao-editor-foot"><button type="button" className="ao-button ao-secondary" disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className="ao-button ao-primary" disabled={busy||invalidParent||incompatibleChildren||blockedPromotion|| (creating&&!approved)}>{busy?'Saving…':creating?'Create agent':'Save changes'}</button></footer>
+    </form>
+  </dialog>;
+}
+export default function AdminPage() {
+  const [operator,setOperator]=useState(null),[loading,setLoading]=useState(true),[forbidden,setForbidden]=useState(false);
+  const [users,setUsers]=useState([]),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [tab,setTab]=useState('agents'),[query,setQuery]=useState(''),[roleFilter,setRoleFilter]=useState('all'),[unassigned,setUnassigned]=useState(false),[page,setPage]=useState(0),[refreshing,setRefreshing]=useState(false),[editor,setEditor]=useState(null);
+  const fetchDirectory=useCallback(async()=>{
+    const supabase=createClient();
+    const {data:{session}}=await supabase.auth.getSession();
+    if(!session?.access_token)throw new Error('Session expired. Sign in again.');
+    const data=await adminListUsers(session.user.id,session.access_token);
+    if(!Array.isArray(data?.users))throw new Error('Directory returned an unexpected response.');
+    setUsers(data.users);
+  },[]);
+  useEffect(()=>{
+    let live=true;
+    (async()=>{try {
+      const {data:{user}}=await createClient().auth.getUser();
+      if(!live)return;
+      if(!user||!isAdminOperatorEmail(user.email)){setForbidden(true);return;}
+      setOperator(user);await fetchDirectory();
+    }catch(e){if(live)setError(e.message||'Unable to load directory');}
+    finally{if(live)setLoading(false);}})();
+    return()=>{live=false;};
+  },[fetchDirectory]);
+  const byId=useMemo(()=>new Map(users.map(u=>[u.id,u])),[users]);
+  const children=useMemo(()=>{const map=new Map();for(const u of users)if(u.referred_by_id){if(!map.has(u.referred_by_id))map.set(u.referred_by_id,[]);map.get(u.referred_by_id).push(u);}return map;},[users]);
+  const roots=useMemo(()=>{
+    const result=users.filter(u=>!u.referred_by_id||!byId.has(u.referred_by_id));
+    const seen=new Set();
+    function mark(id){for(const childId of descendantIds(id,children))seen.add(childId);}
+    result.forEach(u=>mark(u.id));
+    for(const u of users)if(!seen.has(u.id)){result.push(u);mark(u.id);}
+    return result.sort((a,b)=>(RANK[b.role]??-1)-(RANK[a.role]??-1)||title(a).localeCompare(title(b)));
+  },[users,byId,children]);
+  const q=query.trim().toLowerCase();
+  const visible=useMemo(()=>{const m=new Set();for(const u of users)if(queryMatch(u,q)){let cur=u;while(cur&&!m.has(cur.id)){m.add(cur.id);cur=byId.get(cur.referred_by_id);}}return m;},[users,q,byId]);
+  const agents=users.filter(isAgent), count=(tier)=>agents.filter(u=>u.role===tier).length;
+  const filtered=users.filter(u=>(tab==='all'||isAgent(u))&&(roleFilter==='all'||roleOf(u)===roleFilter)&&(!unassigned||!u.referred_by_id||!byId.has(u.referred_by_id))&&queryMatch(u,q));
+  const pageCount=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE)),currentPage=Math.min(page,pageCount-1);
+  function switchTab(t){setTab(t);setRoleFilter('all');setUnassigned(false);setPage(0);}
+  async function refresh(){setRefreshing(true);setError('');try{await fetchDirectory();}catch(e){setError(e.message);}finally{setRefreshing(false);}}
+  async function save(payload){
+    const {data:{session}}=await createClient().auth.getSession();
+    if(!session)throw new Error('Session expired. Sign in again.');
+    const result=payload.id?await adminUpdateUser(session.user.id,payload.id,payload,session.access_token):await adminCreateAgent(session.user.id,payload,session.access_token);
+    setEditor(null);setNotice(payload.id?'Account updated.':result.requiresPasswordReset?'Agent created. Ask them to use Forgot password to set their password.':'Agent created. Share the initial password privately.');
+    await refresh();
+  }
+  if(loading)return <AppLoadingScreen/>;
+  if(forbidden||!operator)return <div className="ao-page"><Link className="ao-back" href="/dashboard/account"><Icon name="arrow"/> Wallet account</Link><div className="ao-empty"><Icon name="shield"/><h1>Admin access required</h1><p>Sign in with the authorized operator account to manage the network.</p></div></div>;
+  return <div className="ao-page">
+    <header className="ao-top"><Link href="/dashboard/account" className="ao-back"><Icon name="arrow"/> Wallet account</Link><div className="ao-operator"><Icon name="shield"/><span>{operator.email}</span></div></header>
+    <section className="ao-hero"><div><h1>Network management</h1><p>Create accounts, manage roles and organize your agent network.</p></div><button className="ao-button ao-primary" onClick={()=>{setNotice('');setEditor({user:null});}}><Icon name="plus"/> Create agent</button></section>
+    <section className="ao-metrics" aria-label="Network overview">
+      {[['Total accounts',users.length,'users','all'],['Agents',count('agent'),'users','agent'],['Super agents',count('super_agent'),'network','super_agent'],['Super super agents',count('super_super_agent'),'shield','super_super_agent']].map(([label,value,icon,filter])=><button type="button" key={label} className="ao-metric" onClick={()=>{switchTab(filter==='all'?'all':'agents');setRoleFilter(filter);}}><span className="ao-metric-icon"><Icon name={icon}/></span><span>{label}</span><strong>{value}</strong><small>View accounts <Icon name="chevron"/></small></button>)}
+    </section>
+    {notice&&<div className="ao-success" role="status">{notice}<button className="ao-icon-btn" aria-label="Dismiss" onClick={()=>setNotice('')}><Icon name="close"/></button></div>}
+    {error&&<div className="ao-error" role="alert">{error} <button className="ao-text-btn" onClick={refresh}>Retry</button></div>}
+    <section className="ao-panel">
+      <div className="ao-panel-top"><div className="ao-tabs" aria-label="Management views">{[['agents','Agents'],['all','All accounts'],['tree','Network tree']].map(([id,label])=><button type="button" key={id} className={id===tab?'active':''} aria-pressed={id===tab} onClick={()=>switchTab(id)}>{label}</button>)}</div><button className="ao-button ao-secondary ao-refresh" disabled={refreshing} onClick={refresh}><Icon name="refresh"/>{refreshing?'Refreshing…':'Refresh'}</button></div>
+      <div className="ao-toolbar">
+        <label className="ao-search"><Icon name="search"/><input aria-label="Search directory" type="search" placeholder="Search by name, email or manager" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/></label>
+        {tab!=='tree'&&<><select aria-label="Filter by role" value={roleFilter} onChange={e=>{setRoleFilter(e.target.value);setPage(0);}}><option value="all">All roles</option>{(tab==='all'?['regular',...TIERS,'admin']:TIERS).map(r=><option key={r} value={r}>{roleLabel(r)}</option>)}</select><label className="ao-filter-check"><input type="checkbox" checked={unassigned} onChange={e=>{setUnassigned(e.target.checked);setPage(0);}}/> Unassigned</label></>}
+      </div>
+      {tab==='tree'?<div className="ao-network"><div className="ao-section-header"><div><h2>Referral hierarchy</h2><p>Expand a manager to view direct members. Edit any account to change its assignment.</p></div><span className="ao-count">{roots.length} top-level accounts</span></div>
+        {roots.some(u=>!q||visible.has(u.id))?<ul className="ao-tree">{roots.map(u=><TreeNode key={u.id} node={u} children={children} visible={visible} query={q} onEdit={u=>setEditor({user:u})}/>)}</ul>:<div className="ao-empty">No matching accounts.</div>}
+      </div>:<><div className="ao-section-header"><div><h2>{tab==='agents'?'Agent directory':'Account directory'}</h2><p>{filtered.length} {filtered.length===1?'account':'accounts'} found</p></div></div>
+        <div className="ao-table-scroll"><table className="ao-table"><thead><tr><th>Account</th><th>Role</th><th>Assigned manager</th><th>Direct members</th><th>Wallet balances</th><th>Joined</th><th aria-label="Actions"/></tr></thead><tbody>
+        {filtered.slice(currentPage*PAGE_SIZE,(currentPage+1)*PAGE_SIZE).map(u=><tr key={u.id}><td><Identity user={u}/></td><td><Badge role={roleOf(u)}/></td><td><ParentName user={u} byId={byId}/></td><td>{u.invitedCount||0}</td><td><Wallets wallets={u.wallets}/></td><td className="ao-date">{formatDate(u.created_at)}</td><td>{!u.is_operator&&u.role!=='admin'?<button className="ao-button ao-edit" onClick={()=>{setNotice('');setEditor({user:u});}}><Icon name="edit"/> Edit</button>:<span className="ao-muted">Protected</span>}</td></tr>)}
+        </tbody></table>{!filtered.length&&<div className="ao-empty"><h3>No matching accounts</h3><p>Try a different search or change the filters.</p><button className="ao-button ao-secondary" onClick={()=>{setQuery('');setRoleFilter('all');setUnassigned(false);}}>Clear filters</button></div>}</div>
+        <div className="ao-pagination"><span>{filtered.length?currentPage*PAGE_SIZE+1:0}–{Math.min((currentPage+1)*PAGE_SIZE,filtered.length)} of {filtered.length}</span><div><button className="ao-icon-btn" aria-label="Previous page" disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}><Icon name="arrow"/></button><span>Page {currentPage+1} of {pageCount}</span><button className="ao-icon-btn" aria-label="Next page" disabled={currentPage+1>=pageCount} onClick={()=>setPage(currentPage+1)}><Icon name="chevron"/></button></div></div>
+      </>}
+    </section>
+    {editor&&<Editor user={editor.user} users={users} children={children} onClose={()=>setEditor(null)} onSave={save}/>}
+  </div>;
 }

@@ -26,7 +26,8 @@ export function DashboardShell({ children, initialUser = null, initialProfile = 
   const isAccount = pathname.startsWith('/dashboard/account');
   const isCurrency = pathname.startsWith('/dashboard/currency');
   const hideHeader = !isHome;
-  const hideBottomNav = isCurrency;
+  const isAdmin = pathname.startsWith('/dashboard/admin');
+  const hideBottomNav = isCurrency || isAdmin;
 
   useEffect(() => {
     if (initialUser?.email) return;
@@ -72,7 +73,7 @@ export function DashboardShell({ children, initialUser = null, initialProfile = 
       initialUserId={initialUser?.id || null}
       initialPinSetAt={initialProfile?.security_pin_set_at || null}
     >
-      <div className="dashboard-wallet-ui">
+      <div className={`dashboard-wallet-ui${isAdmin ? " dashboard-wallet-ui--admin" : ""}`}>
       {!hideHeader && (
       <header className="dash-header">
         <div className="dash-header-row">
