@@ -204,3 +204,15 @@
  .ao-events-table td{padding:0;border:0;font-size:11px}.ao-events-table td:nth-child(1){grid-column:1/-1;color:var(--ao-muted)}.ao-events-table td:nth-child(2){grid-column:1;grid-row:2}.ao-events-table td:nth-child(5){grid-column:2;grid-row:2;text-align:right}
  .ao-events-table td:nth-child(3):before{content:'From: ';color:var(--ao-muted)}.ao-events-table td:nth-child(4):before{content:'To: ';color:var(--ao-muted)}
 }
+
+/* Additional commission: explicitly show the additive fee stack. */
+.ao-stack-preview{display:flex;flex-direction:column;gap:8px;background:#fff;border:1px solid #dbe6f4;border-radius:9px;padding:11px;margin-top:5px}
+.ao-stack-heading{display:flex;flex-direction:column;gap:2px}
+.ao-stack-heading>strong{font-size:12px;color:var(--ao-ink)}
+.ao-stack-breakdown{margin:0;padding:0;display:grid;gap:7px}
+.ao-stack-breakdown>div{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;font-size:12px}
+.ao-stack-breakdown dt{min-width:0;color:#344963}
+.ao-stack-breakdown dt small{display:block;overflow-wrap:anywhere}
+.ao-stack-breakdown dd{margin:0;color:#245ce5;font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.ao-stack-total{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #e2e8f0;padding-top:8px;font-weight:700;font-size:12px}
+.ao-stack-total strong{font-size:17px;color:#245ce5;font-variant-numeric:tabular-nums}

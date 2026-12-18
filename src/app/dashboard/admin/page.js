@@ -83,6 +83,40 @@ function TreeNode({node,children,visible,query,depth=0,ancestors=[],onEdit}) {
     {open&&kids.length>0&&<ul className="ao-tree-children">{kids.map(k=><TreeNode key={k.id} node={k} children={children} visible={visible} query={query} depth={depth+1} ancestors={[...ancestors,node.id]} onEdit={onEdit}/>)}</ul>}
   </li>;
 }
+function buildCommissionStack(users, parentId, commissionPercent) {
+  // Example for a customer referred directly by the selected account. Mirrors
+  // the standard tier search in the buy split (before per-member overrides).
+  const byId = new Map(users.map(u => [u.id, u]));
+  const platformPercent = 4;
+  const entries = [{label:'Platform fee', percent:platformPercent}, {label:'This account’s commission', percent:commissionPercent}];
+  const visited = new Set();
+  const usedTiers = new Set();
+  let id = parentId;
+  let complete = true;
+  while (id) {
+    if (visited.has(id)) { complete = false; break; }
+    visited.add(id);
+    const manager = byId.get(id);
+    if (!manager || manager.is_operator) { complete = false; break; }
+    if (['super_agent','super_super_agent'].includes(manager.role) && !usedTiers.has(manager.role)) {
+      usedTiers.add(manager.role);
+      const configured = manager.affiliateTakePercent == null ? DEFAULT_COMMISSION : Number(manager.affiliateTakePercent);
+      if (!Number.isFinite(configured)) {complete = false; break;}
+      entries.push({label:roleLabel(manager.role) + ' commission', name:title(manager), percent:Math.min(MAX_COMMISSION,Math.max(0,configured))});
+    }
+    id = manager.referred_by_id;
+  }
+  return {entries, complete, total:entries.reduce((sum,row)=>sum+row.percent,0)};
+}
+function CommissionStack({users,parent,commissionPercent}) {
+  const {entries,complete,total}=buildCommissionStack(users,parent,commissionPercent);
+  return <section className="ao-stack-preview" aria-label="Combined fee preview">
+    <div className="ao-stack-heading"><strong>Combined fee preview</strong><small>Qualifying direct customer purchase</small></div>
+    <dl className="ao-stack-breakdown">{entries.map(row=><div key={row.label}><dt>{row.label}{row.name&&<small>{row.name}</small>}</dt><dd>{formatCommission(row.percent)}</dd></div>)}</dl>
+    <div className="ao-stack-total"><span>{complete?'Estimated combined fees':'Shown fee subtotal'}</span><strong>{formatCommission(total)}</strong></div>
+    <small>Each applicable fee is added separately on the gross purchase amount. This account’s rate does not replace or reduce the platform fee or another agent’s rate. {complete?'':'Some manager details are missing. '}Team-specific overrides and external payment-provider fees may change the final amount.</small>
+  </section>;
+}
 function Editor({user,users,children,onClose,onSave}) {
   const dialog=useRef(null);
   const creating=!user;
@@ -144,8 +178,9 @@ function Editor({user,users,children,onClose,onSave}) {
       {TIERS.includes(role)&&<div className="ao-commission-field">
         <div className="ao-commission-heading"><label htmlFor="ao-commission">Commission rate</label><button type="button" className="ao-default-rate" onClick={()=>setCommission('')} disabled={busy}>Use default ({DEFAULT_COMMISSION}%)</button></div>
         <div className="ao-percent-input"><input id="ao-commission" aria-describedby="ao-commission-help" aria-invalid={invalidCommission} type="number" inputMode="decimal" min={0} max={MAX_COMMISSION} step="0.01" value={commission} onChange={e=>setCommission(e.target.value)} placeholder={String(DEFAULT_COMMISSION)}/><span aria-hidden="true">%</span></div>
-        <small id="ao-commission-help">Share of qualifying purchase volume for this account. Enter 0–{MAX_COMMISSION}% or leave blank for the default {DEFAULT_COMMISSION}%. Existing team-specific overrides still apply.</small>
+        <small id="ao-commission-help">Additional commission on qualifying purchase volume, on top of the platform fee and other applicable agent-tier fees. Enter 0–{MAX_COMMISSION}% or leave blank for the default {DEFAULT_COMMISSION}%.</small>
         {invalidCommission&&<span className="ao-warning-text" role="alert">Enter a rate from 0 to {MAX_COMMISSION}, with up to two decimal places.</span>}
+        {!invalidCommission&&<CommissionStack users={users} parent={parent} commissionPercent={commissionValue??DEFAULT_COMMISSION}/>}
       </div>}
       {creating?<><label>Initial password <small>Optional</small><input type="password" autoComplete="new-password" minLength={12} maxLength={72} value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 12 characters"/><small>Leave blank to let the agent set a password using Forgot password. No email is automatically sent.</small></label><label className="ao-approval"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)} required/><span>I have verified this email, approved the company and authorized account creation.</span></label></>:<p className="ao-notice"><Icon name="shield"/> Role, manager and commission changes apply to future affiliate activity. Existing balances and transaction history are not changed.</p>}
       {(invalidParent||incompatibleChildren||blockedPromotion)&&<p className="ao-error" role="alert">{invalidParent?'Select a valid manager or remove the assignment.':blockedPromotion?'This agent has invited users. Reassign them before promotion.':'Reassign incompatible direct members before changing this role.'}</p>}
