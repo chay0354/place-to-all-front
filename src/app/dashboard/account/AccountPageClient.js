@@ -403,7 +403,7 @@ export function AccountPageClient({ initialUser = null, initialProfile = null })
               />
             )}
             {isAdminOperatorEmail(user?.email) && (
-              <AccountMenuLink icon={<ShieldIcon />} label="Admin" href="/dashboard/admin" />
+              <AccountMenuLink icon={<ShieldIcon />} label="Back Office" href="/admin" />
             )}
             <AccountMenuRow
               icon={<CommunityIcon />}
@@ -849,3 +849,4 @@ function CommunityIcon() {
     </svg>
   );
 }
+
