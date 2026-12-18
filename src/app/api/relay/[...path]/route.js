@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { backendUserHeaders } from '@/lib/backend-auth';
 import { joinBackendUrl, getApiOrigin } from '@/lib/api-base';
 
 function relayUnreachablePayload(err) {
@@ -65,14 +66,17 @@ async function handle(request, { params }) {
   }
 
   let user = null;
+  let verifiedHeaders = null;
   try {
     const supabase = await createClient();
     const {
       data: { user: u },
     } = await supabase.auth.getUser();
     user = u;
+    if (user) verifiedHeaders = await backendUserHeaders(supabase, user.id);
   } catch {
     user = null;
+    verifiedHeaders = null;
   }
 
   const publicOk = isPublicRelay(request.method, pathname);
@@ -83,9 +87,7 @@ async function handle(request, { params }) {
   const backendUrl = joinBackendUrl(fullBackendPath);
 
   const headers = new Headers();
-  if (user) headers.set('X-User-Id', user.id);
-  const auth = request.headers.get('authorization');
-  if (auth) headers.set('Authorization', auth);
+  if (verifiedHeaders) for (const [key, value] of Object.entries(verifiedHeaders)) headers.set(key, value);
 
   if (!['GET', 'HEAD'].includes(request.method)) {
     const ct = request.headers.get('content-type');

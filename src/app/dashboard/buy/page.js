@@ -442,7 +442,7 @@ function BuyPageContent() {
           )}
         </form>
 
-        <div className="buy-card-footer">
+        {process.env.NODE_ENV !== "production" && <div className="buy-card-footer">
           <button
             type="button"
             onClick={handleInstantTest}
@@ -451,7 +451,7 @@ function BuyPageContent() {
           >
             {loading ? '…' : isPaymentLinkCheckout ? 'Pay now (simulated)' : 'Instant test (dev)'}
           </button>
-        </div>
+        </div>}
       </div>
     </div>
   );

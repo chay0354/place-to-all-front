@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { backendUserHeaders } from '@/lib/backend-auth';
 import { joinBackendUrl, getApiOrigin } from '@/lib/api-base';
 
 function misconfiguredOnVercel() {
@@ -24,10 +25,11 @@ export async function proxyBackendGet(apiPath, userId, accessToken) {
   let res;
   try {
     res = await fetch(joinBackendUrl(path), {
-      headers: { 'X-User-Id': userId, ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+      headers: await backendUserHeaders(null, userId, accessToken),
       cache: 'no-store',
     });
   } catch (e) {
+    if (e?.status === 401) return NextResponse.json({ error: e.message }, { status: 401 });
     const msg = e?.message || String(e);
     return NextResponse.json(
       {
@@ -60,12 +62,13 @@ export async function proxyBackendPatch(apiPath, userId, body) {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
-        'X-User-Id': userId,
+        ...(await backendUserHeaders(null, userId)),
       },
       body: body != null ? JSON.stringify(body) : '{}',
       cache: 'no-store',
     });
   } catch (e) {
+    if (e?.status === 401) return NextResponse.json({ error: e.message }, { status: 401 });
     const msg = e?.message || String(e);
     return NextResponse.json(
       {

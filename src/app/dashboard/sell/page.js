@@ -120,7 +120,7 @@ export default function SellPage() {
   return (
     <div className="page sell-page dash-screen">
       <DashScreenHeader title="Withdrawal" backHref="/dashboard/more" />
-      <p className="page-desc">Convert your crypto to fiat. Test environment: balance returns to treasury.</p>
+      <p className="page-desc">{process.env.NODE_ENV === 'production' ? 'Fiat withdrawals are not available yet.' : 'Convert your crypto to fiat. Test environment: balance returns to treasury.'}</p>
 
       <div className="card card-lg sell-card">
         <form className="sell-form" onSubmit={handleSubmit}>
@@ -259,8 +259,8 @@ export default function SellPage() {
 
           {error && <div className="alert alert-error">{error}</div>}
 
-          <button type="submit" disabled={loading || !wallets.length} className="sell-submit-btn">
-            {loading ? 'Selling…' : 'Sell'}
+          <button type="submit" disabled={process.env.NODE_ENV === "production" || loading || !wallets.length} className="sell-submit-btn">
+            {process.env.NODE_ENV === 'production' ? 'Withdrawal unavailable' : loading ? 'Selling…' : 'Sell'}
           </button>
         </form>
       </div>

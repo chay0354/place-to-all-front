@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { joinBackendUrl } from '@/lib/api-base';
+import { backendUserHeaders } from '@/lib/backend-auth';
 
 async function getAuthedUser() {
   let supabase;
@@ -25,7 +26,7 @@ async function getAuthedUser() {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
   }
 
-  return { user };
+  return { user, supabase };
 }
 
 /** POST /api/profile/phone/send */
@@ -39,7 +40,7 @@ export async function POST(request) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-User-Id': auth.user.id,
+        ...(await backendUserHeaders(auth.supabase, auth.user.id)),
       },
       body: JSON.stringify(body),
       cache: 'no-store',

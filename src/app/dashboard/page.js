@@ -4,6 +4,7 @@ import { isAdminOperatorEmail } from '@/lib/admin-config';
 import { DashboardClient } from './DashboardClient';
 import { ClientRedirect } from '@/components/ClientRedirect';
 import { joinBackendUrl } from '@/lib/api-base';
+import { backendUserHeaders } from '@/lib/backend-auth';
 import { fetchCoinGeckoMarkets } from '@/lib/coingecko-prices-server';
 
 export default async function DashboardPage({ searchParams }) {
@@ -21,13 +22,14 @@ export default async function DashboardPage({ searchParams }) {
     const isAgentLike = role === 'agent' || role === 'super_agent' || role === 'super_super_agent';
     canSeeAffiliation = isAgentLike || role === 'admin' || isAdminOperatorEmail(user.email);
 
+    const backendHeaders = await backendUserHeaders(supabase, user.id);
     const [walletsRes, txRes] = await Promise.all([
       fetch(joinBackendUrl(`/api/wallets?_t=${Date.now()}`), {
-        headers: { 'X-User-Id': user.id },
+        headers: backendHeaders,
         cache: 'no-store',
       }),
       fetch(joinBackendUrl('/api/transactions'), {
-        headers: { 'X-User-Id': user.id },
+        headers: backendHeaders,
         cache: 'no-store',
       }),
     ]);

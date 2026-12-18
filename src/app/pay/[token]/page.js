@@ -265,14 +265,14 @@ function PayLinkPageInner() {
               )}
             </div>
 
-            <div className="alert alert-success" style={{ marginTop: '1rem', borderRadius: 12, fontSize: '0.8125rem' }}>
+            {process.env.NODE_ENV !== "production" && <div className="alert alert-success" style={{ marginTop: '1rem', borderRadius: 12, fontSize: '0.8125rem' }}>
               Demo: tap Pay — no sign-in. We simulate a successful payment, credit the recipient, take the platform fee,
               then close this link so it cannot be reused.
-            </div>
+            </div>}
 
             {moonPayForLink && (
               <p className="auth-sub" style={{ marginTop: '1rem', fontSize: '0.8125rem', lineHeight: 1.45 }}>
-                Or pay with card/bank via MoonPay. For EVM tokens on this link, crypto can go to the recipient’s linked
+                Pay with card/bank via MoonPay. For EVM tokens on this link, crypto can go to the recipient’s linked
                 wallet when they have one; for other assets, MoonPay will ask for the correct receiving address in checkout.
               </p>
             )}
@@ -280,7 +280,7 @@ function PayLinkPageInner() {
             <div style={{ marginTop: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               {payErr && <div className="alert alert-error">{payErr}</div>}
               {moonPayErr && <div className="alert alert-error">{moonPayErr}</div>}
-              <button
+              {process.env.NODE_ENV !== "production" && <button
                 type="button"
                 className="btn btn-primary"
                 style={{ width: '100%' }}
@@ -288,7 +288,7 @@ function PayLinkPageInner() {
                 onClick={handlePay}
               >
                 {paying ? 'Processing…' : 'Pay (simulated)'}
-              </button>
+              </button>}
               {moonPayForLink && (
                 <BuyProviderList
                   currency={currency}

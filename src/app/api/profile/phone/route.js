@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { joinBackendUrl } from '@/lib/api-base';
+import { backendUserHeaders } from '@/lib/backend-auth';
 
 async function getAuthedUser() {
   let supabase;
@@ -25,7 +26,7 @@ async function getAuthedUser() {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
   }
 
-  return { user };
+  return { user, supabase };
 }
 
 /** DELETE /api/profile/phone */
@@ -36,7 +37,7 @@ export async function DELETE() {
 
     const res = await fetch(joinBackendUrl('/api/profile/phone'), {
       method: 'DELETE',
-      headers: { 'X-User-Id': auth.user.id },
+      headers: await backendUserHeaders(auth.supabase, auth.user.id),
       cache: 'no-store',
     });
     const data = await res.json().catch(() => ({}));

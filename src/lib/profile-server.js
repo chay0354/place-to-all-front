@@ -1,4 +1,5 @@
 import { joinBackendUrl } from '@/lib/api-base';
+import { backendUserHeaders } from '@/lib/backend-auth';
 import { hashSecurityPin, isValidSecurityPin, verifySecurityPin } from '@/lib/security-pin';
 
 const PROFILE_BASE_FIELDS =
@@ -157,7 +158,7 @@ export async function verifyPinWithFallback(supabase, userId, pin) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-User-Id': userId,
+        ...(await backendUserHeaders(supabase, userId)),
       },
       body: JSON.stringify({ pin }),
       cache: 'no-store',
@@ -193,7 +194,7 @@ export async function verifyPinWithFallback(supabase, userId, pin) {
 export async function fetchProfileWithFallback(supabase, userId) {
   try {
     const res = await fetch(joinBackendUrl('/api/profile'), {
-      headers: { 'X-User-Id': userId },
+      headers: await backendUserHeaders(supabase, userId),
       cache: 'no-store',
     });
     if (res.ok) return { data: await res.json(), source: 'backend' };
@@ -211,7 +212,7 @@ export async function patchProfileWithFallback(supabase, userId, body) {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
-        'X-User-Id': userId,
+        ...(await backendUserHeaders(supabase, userId)),
       },
       body: JSON.stringify(body),
       cache: 'no-store',
