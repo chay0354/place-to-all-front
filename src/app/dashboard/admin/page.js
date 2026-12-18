@@ -6,12 +6,16 @@ import { createClient } from '@/lib/supabase/client';
 import { adminListUsers, adminCreateAgent, adminUpdateUser } from '@/lib/api';
 import { isAdminOperatorEmail } from '@/lib/admin-config';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
+import Analytics from './Analytics';
 import './admin.css';
 
 const LABELS = {regular:'Customer', agent:'Agent', super_agent:'Super agent', super_super_agent:'Super super agent', admin:'Admin'};
 const RANK = {regular:0, agent:1, super_agent:2, super_super_agent:3};
 const TIERS = ['agent','super_agent','super_super_agent'];
 const PAGE_SIZE = 20;
+const DEFAULT_COMMISSION = 4;
+const MAX_COMMISSION = 6;
+const formatCommission = n => Number(n).toLocaleString('en-US',{maximumFractionDigits:2})+'%';
 const isAgent = u => TIERS.includes(u.role);
 const title = u => u?.display_name || u?.username || u?.email || 'Unnamed account';
 const roleOf = u => u?.is_operator ? 'admin' : u?.role;
@@ -35,6 +39,11 @@ function Icon({ name }) {
     link:<><path d="m10 14 4-4M8 16l-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0M16 8l1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0" transform="translate(0 -1) scale(.95)"/></>,
   };
   return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>;
+}
+function Commission({user}) {
+  if (!isAgent(user) || user.is_operator) return null;
+  const isDefault=user.affiliateTakePercent==null;
+  return <span className="ao-commission-label"><strong>{formatCommission(isDefault?DEFAULT_COMMISSION:user.affiliateTakePercent)}</strong> commission{isDefault?' · default':''}</span>;
 }
 function Badge({role}) { return <span className={'ao-badge ao-role-'+role}>{roleLabel(role)}</span>; }
 function Identity({user}) {
@@ -67,7 +76,7 @@ function TreeNode({node,children,visible,query,depth=0,ancestors=[],onEdit}) {
     <div className="ao-tree-row">
       <button className={'ao-tree-toggle'+(open?' is-open':'')} type="button" aria-label={open?'Collapse members':'Expand members'} aria-expanded={open} disabled={!kids.length||Boolean(query)} onClick={()=>setExpanded(v=>!v)}>{kids.length?<Icon name="chevron"/>:<span className="ao-tree-dot"/>}</button>
       <Identity user={node}/>
-      <Badge role={roleOf(node)}/>
+      <Badge role={roleOf(node)}/><Commission user={node}/>
       <span className="ao-member-count">{node.invitedCount||0} direct</span>
       {!node.is_operator&&node.role!=='admin'&&<button className="ao-icon-btn" type="button" aria-label={'Edit '+title(node)} title="Edit account" onClick={()=>onEdit(node)}><Icon name="edit"/></button>}
     </div>
@@ -82,6 +91,13 @@ function Editor({user,users,children,onClose,onSave}) {
   const [name,setName]=useState('');
   const [email,setEmail]=useState('');
   const [password,setPassword]=useState('');
+  const initialCommission=user?.affiliateTakePercent==null?'':String(user.affiliateTakePercent);
+  const [commission,setCommission]=useState(initialCommission);
+  const commissionValue=commission.trim()===''?null:Number(commission);
+  const invalidCommission=TIERS.includes(role)&&commissionValue!==null&&(
+    !Number.isFinite(commissionValue)||commissionValue<0||commissionValue>MAX_COMMISSION||
+    Math.abs(commissionValue*100-Math.round(commissionValue*100))>1e-8
+  );
   const [approved,setApproved]=useState(false);
   const [managerQuery,setManagerQuery]=useState('');
   const [busy,setBusy]=useState(false);
@@ -98,9 +114,16 @@ function Editor({user,users,children,onClose,onSave}) {
     if(parent&&!users.some(u=>u.id===parent&&!u.is_operator&&!excluded.has(u.id)&&RANK[u.role]>RANK[value]))setParent('');
   }
   async function submit(e) {
-    e.preventDefault();if(busy||invalidParent||incompatibleChildren||blockedPromotion)return;
+    e.preventDefault();if(busy||invalidParent||incompatibleChildren||blockedPromotion||invalidCommission)return;
     setBusy(true);setError('');
-    try {await onSave(creating?{email,name,password,approved,role,parentId:parent||null}:{id:user.id,role,parentId:parent||null,expectedRole:user.role,expectedParent:user.referred_by_id||null});}
+    try {
+      const payload=creating?{email,name,password,approved,role,parentId:parent||null}:{id:user.id,role,parentId:parent||null,expectedRole:user.role,expectedParent:user.referred_by_id||null};
+      if(TIERS.includes(role)&&(creating||commission!==initialCommission)){
+        payload.affiliateTakePercent=commissionValue;
+        if(!creating)payload.expectedAffiliateTakeRate=user.affiliateTakeRate??null;
+      }
+      await onSave(payload);
+    }
     catch(e){setError(e.message||'Unable to save. Please try again.');}
     finally{setBusy(false);}
   }
@@ -118,10 +141,16 @@ function Editor({user,users,children,onClose,onSave}) {
         </select>
         <small>Only a higher agent tier can be selected. Self-links and descendants are excluded.</small>
       </label>
-      {creating?<><label>Initial password <small>Optional</small><input type="password" autoComplete="new-password" minLength={12} maxLength={72} value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 12 characters"/><small>Leave blank to let the agent set a password using Forgot password. No email is automatically sent.</small></label><label className="ao-approval"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)} required/><span>I have verified this email, approved the company and authorized account creation.</span></label></>:<p className="ao-notice"><Icon name="shield"/> Role and manager changes apply to future affiliate activity. Existing balances and transaction history are not changed.</p>}
+      {TIERS.includes(role)&&<div className="ao-commission-field">
+        <div className="ao-commission-heading"><label htmlFor="ao-commission">Commission rate</label><button type="button" className="ao-default-rate" onClick={()=>setCommission('')} disabled={busy}>Use default ({DEFAULT_COMMISSION}%)</button></div>
+        <div className="ao-percent-input"><input id="ao-commission" aria-describedby="ao-commission-help" aria-invalid={invalidCommission} type="number" inputMode="decimal" min={0} max={MAX_COMMISSION} step="0.01" value={commission} onChange={e=>setCommission(e.target.value)} placeholder={String(DEFAULT_COMMISSION)}/><span aria-hidden="true">%</span></div>
+        <small id="ao-commission-help">Share of qualifying purchase volume for this account. Enter 0–{MAX_COMMISSION}% or leave blank for the default {DEFAULT_COMMISSION}%. Existing team-specific overrides still apply.</small>
+        {invalidCommission&&<span className="ao-warning-text" role="alert">Enter a rate from 0 to {MAX_COMMISSION}, with up to two decimal places.</span>}
+      </div>}
+      {creating?<><label>Initial password <small>Optional</small><input type="password" autoComplete="new-password" minLength={12} maxLength={72} value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 12 characters"/><small>Leave blank to let the agent set a password using Forgot password. No email is automatically sent.</small></label><label className="ao-approval"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)} required/><span>I have verified this email, approved the company and authorized account creation.</span></label></>:<p className="ao-notice"><Icon name="shield"/> Role, manager and commission changes apply to future affiliate activity. Existing balances and transaction history are not changed.</p>}
       {(invalidParent||incompatibleChildren||blockedPromotion)&&<p className="ao-error" role="alert">{invalidParent?'Select a valid manager or remove the assignment.':blockedPromotion?'This agent has invited users. Reassign them before promotion.':'Reassign incompatible direct members before changing this role.'}</p>}
       {error&&<p className="ao-error" role="alert">{error}</p>}
-      <footer className="ao-editor-foot"><button type="button" className="ao-button ao-secondary" disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className="ao-button ao-primary" disabled={busy||invalidParent||incompatibleChildren||blockedPromotion|| (creating&&!approved)}>{busy?'Saving…':creating?'Create agent':'Save changes'}</button></footer>
+      <footer className="ao-editor-foot"><button type="button" className="ao-button ao-secondary" disabled={busy} onClick={onClose}>Cancel</button><button type="submit" className="ao-button ao-primary" disabled={busy||invalidParent||incompatibleChildren||blockedPromotion||invalidCommission|| (creating&&!approved)}>{busy?'Saving…':creating?'Create agent':'Save changes'}</button></footer>
     </form>
   </dialog>;
 }
@@ -176,27 +205,28 @@ export default function AdminPage() {
   if(forbidden||!operator)return <div className="ao-page"><Link className="ao-back" href="/dashboard/account"><Icon name="arrow"/> Wallet account</Link><div className="ao-empty"><Icon name="shield"/><h1>Admin access required</h1><p>Sign in with the authorized operator account to manage the network.</p></div></div>;
   return <div className="ao-page">
     <header className="ao-top"><Link href="/dashboard/account" className="ao-back"><Icon name="arrow"/> Wallet account</Link><div className="ao-operator"><Icon name="shield"/><span>{operator.email}</span></div></header>
-    <section className="ao-hero"><div><h1>Network management</h1><p>Create accounts, manage roles and organize your agent network.</p></div><button className="ao-button ao-primary" onClick={()=>{setNotice('');setEditor({user:null});}}><Icon name="plus"/> Create agent</button></section>
+    <section className="ao-hero"><div><h1>Network management</h1><p>Create accounts, set commissions and organize your agent network.</p></div><button className="ao-button ao-primary" onClick={()=>{setNotice('');setEditor({user:null});}}><Icon name="plus"/> Create agent</button></section>
     <section className="ao-metrics" aria-label="Network overview">
       {[['Total accounts',users.length,'users','all'],['Agents',count('agent'),'users','agent'],['Super agents',count('super_agent'),'network','super_agent'],['Super super agents',count('super_super_agent'),'shield','super_super_agent']].map(([label,value,icon,filter])=><button type="button" key={label} className="ao-metric" onClick={()=>{switchTab(filter==='all'?'all':'agents');setRoleFilter(filter);}}><span className="ao-metric-icon"><Icon name={icon}/></span><span>{label}</span><strong>{value}</strong><small>View accounts <Icon name="chevron"/></small></button>)}
     </section>
     {notice&&<div className="ao-success" role="status">{notice}<button className="ao-icon-btn" aria-label="Dismiss" onClick={()=>setNotice('')}><Icon name="close"/></button></div>}
     {error&&<div className="ao-error" role="alert">{error} <button className="ao-text-btn" onClick={refresh}>Retry</button></div>}
     <section className="ao-panel">
-      <div className="ao-panel-top"><div className="ao-tabs" aria-label="Management views">{[['agents','Agents'],['all','All accounts'],['tree','Network tree']].map(([id,label])=><button type="button" key={id} className={id===tab?'active':''} aria-pressed={id===tab} onClick={()=>switchTab(id)}>{label}</button>)}</div><button className="ao-button ao-secondary ao-refresh" disabled={refreshing} onClick={refresh}><Icon name="refresh"/>{refreshing?'Refreshing…':'Refresh'}</button></div>
-      <div className="ao-toolbar">
+      <div className="ao-panel-top"><div className="ao-tabs" aria-label="Management views">{[['agents','Agents'],['all','All accounts'],['tree','Network tree'],['analytics','Analytics']].map(([id,label])=><button type="button" key={id} className={id===tab?'active':''} aria-pressed={id===tab} onClick={()=>switchTab(id)}>{label}</button>)}</div>{tab!=='analytics'&&<button className="ao-button ao-secondary ao-refresh" disabled={refreshing} onClick={refresh}><Icon name="refresh"/>{refreshing?'Refreshing…':'Refresh'}</button>}</div>
+      {tab==='analytics'?<Analytics users={users}/>:<><div className="ao-toolbar">
         <label className="ao-search"><Icon name="search"/><input aria-label="Search directory" type="search" placeholder="Search by name, email or manager" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/></label>
         {tab!=='tree'&&<><select aria-label="Filter by role" value={roleFilter} onChange={e=>{setRoleFilter(e.target.value);setPage(0);}}><option value="all">All roles</option>{(tab==='all'?['regular',...TIERS,'admin']:TIERS).map(r=><option key={r} value={r}>{roleLabel(r)}</option>)}</select><label className="ao-filter-check"><input type="checkbox" checked={unassigned} onChange={e=>{setUnassigned(e.target.checked);setPage(0);}}/> Unassigned</label></>}
       </div>
       {tab==='tree'?<div className="ao-network"><div className="ao-section-header"><div><h2>Referral hierarchy</h2><p>Expand a manager to view direct members. Edit any account to change its assignment.</p></div><span className="ao-count">{roots.length} top-level accounts</span></div>
         {roots.some(u=>!q||visible.has(u.id))?<ul className="ao-tree">{roots.map(u=><TreeNode key={u.id} node={u} children={children} visible={visible} query={q} onEdit={u=>setEditor({user:u})}/>)}</ul>:<div className="ao-empty">No matching accounts.</div>}
       </div>:<><div className="ao-section-header"><div><h2>{tab==='agents'?'Agent directory':'Account directory'}</h2><p>{filtered.length} {filtered.length===1?'account':'accounts'} found</p></div></div>
-        <div className="ao-table-scroll"><table className="ao-table"><thead><tr><th>Account</th><th>Role</th><th>Assigned manager</th><th>Direct members</th><th>Wallet balances</th><th>Joined</th><th aria-label="Actions"/></tr></thead><tbody>
-        {filtered.slice(currentPage*PAGE_SIZE,(currentPage+1)*PAGE_SIZE).map(u=><tr key={u.id}><td><Identity user={u}/></td><td><Badge role={roleOf(u)}/></td><td><ParentName user={u} byId={byId}/></td><td>{u.invitedCount||0}</td><td><Wallets wallets={u.wallets}/></td><td className="ao-date">{formatDate(u.created_at)}</td><td>{!u.is_operator&&u.role!=='admin'?<button className="ao-button ao-edit" onClick={()=>{setNotice('');setEditor({user:u});}}><Icon name="edit"/> Edit</button>:<span className="ao-muted">Protected</span>}</td></tr>)}
+        <div className="ao-table-scroll"><table className="ao-table"><thead><tr><th>Account</th><th>Role &amp; commission</th><th>Assigned manager</th><th>Direct members</th><th>Wallet balances</th><th>Joined</th><th aria-label="Actions"/></tr></thead><tbody>
+        {filtered.slice(currentPage*PAGE_SIZE,(currentPage+1)*PAGE_SIZE).map(u=><tr key={u.id}><td><Identity user={u}/></td><td><div className="ao-role-commission"><Badge role={roleOf(u)}/><Commission user={u}/></div></td><td><ParentName user={u} byId={byId}/></td><td>{u.invitedCount||0}</td><td><Wallets wallets={u.wallets}/></td><td className="ao-date">{formatDate(u.created_at)}</td><td>{!u.is_operator&&u.role!=='admin'?<button className="ao-button ao-edit" onClick={()=>{setNotice('');setEditor({user:u});}}><Icon name="edit"/> Edit</button>:<span className="ao-muted">Protected</span>}</td></tr>)}
         </tbody></table>{!filtered.length&&<div className="ao-empty"><h3>No matching accounts</h3><p>Try a different search or change the filters.</p><button className="ao-button ao-secondary" onClick={()=>{setQuery('');setRoleFilter('all');setUnassigned(false);}}>Clear filters</button></div>}</div>
         <div className="ao-pagination"><span>{filtered.length?currentPage*PAGE_SIZE+1:0}–{Math.min((currentPage+1)*PAGE_SIZE,filtered.length)} of {filtered.length}</span><div><button className="ao-icon-btn" aria-label="Previous page" disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}><Icon name="arrow"/></button><span>Page {currentPage+1} of {pageCount}</span><button className="ao-icon-btn" aria-label="Next page" disabled={currentPage+1>=pageCount} onClick={()=>setPage(currentPage+1)}><Icon name="chevron"/></button></div></div>
-      </>}
+      </>}</>}
     </section>
     {editor&&<Editor user={editor.user} users={users} children={children} onClose={()=>setEditor(null)} onSave={save}/>}
   </div>;
 }
+

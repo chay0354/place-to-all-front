@@ -479,3 +479,11 @@ export async function adminCreateAgent(userId, payload, accessToken) {
 export async function adminUpdateUser(userId, targetId, payload, accessToken) {
   return apiRequest('/api/admin/users/' + encodeURIComponent(targetId), { method: 'PATCH', userId, body: JSON.stringify(payload) }, accessToken);
 }
+
+
+/** Operator-only traffic and commission analytics. */
+export async function adminAffiliateAnalytics(userId, agentId, period, accessToken) {
+  const params = new URLSearchParams({ period });
+  if (agentId) params.set('agentId', agentId);
+  return apiRequest('/api/admin/analytics?' + params.toString(), { userId, cache:'no-store' }, accessToken);
+}
