@@ -1,0 +1,35 @@
+.ao-office{--bo-ink:#172b47;--bo-muted:#677990;--bo-line:#dce5ef;--bo-blue:#245ce5;color:var(--bo-ink);font-size:14px}
+.ao-office .bo-main{width:100%;max-width:1600px;min-width:0;padding:0 28px 40px;margin:0 auto}
+.ao-office .bo-heading h1{color:var(--bo-ink)}
+.ao-office .bo-secondary:disabled,.ao-office-primary:disabled{opacity:.5;cursor:not-allowed}
+.ao-office .bo-panel h2{color:var(--bo-ink)}
+.ao-office-top-actions{display:flex;align-items:center;gap:8px}
+.ao-office-pill{display:inline-block;font-size:11px;background:#e8f0ff;color:#2751a2;padding:4px 8px;border-radius:5px;font-weight:650;white-space:nowrap}
+.ao-office-live{background:#e7f7ef;color:#137650}
+.ao-office-wallet-nav{color:#d9e5f3!important;padding:8px 10px;font-size:13px}
+.ao-office-mobile-wallet{display:none}
+.ao-office-split{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px}
+.ao-office-actions{display:grid;grid-template-columns:1fr;gap:9px}
+.ao-office-actions button{text-align:left;display:flex;justify-content:space-between;align-items:center}
+.ao-office-form{display:grid;gap:12px}
+.ao-office-form label{display:grid;gap:5px;color:#526780;font-size:12px;font-weight:650;min-width:0}
+.ao-office-form input,.ao-office-form textarea,.ao-office-form select,.ao-office-copy input{width:100%;min-width:0;color:var(--bo-ink);background:#fff;border:1px solid var(--bo-line);padding:9px 11px;border-radius:8px;min-height:40px;font:inherit;font-size:14px}
+.ao-office-form textarea{resize:vertical}
+.ao-office-form small{font-size:10px;font-weight:500;color:var(--bo-muted)}
+.ao-office-primary{min-height:40px;background:#245ce5;color:#fff;border:0;border-radius:8px;padding:10px 15px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
+.ao-office-primary:hover:not(:disabled){background:#194ac4}
+.ao-office-inline{grid-template-columns:minmax(100px,220px) auto;justify-content:start;align-items:end}
+.ao-office-linkform{grid-template-columns:minmax(150px,1.3fr) minmax(100px,.7fr) minmax(120px,.8fr) auto;align-items:end}
+.ao-office-team{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(270px,100%),1fr));gap:12px}
+.ao-office-team-card{border:1px solid var(--bo-line);border-radius:10px;padding:16px;background:#f9fbfe}
+.ao-office-copy{display:flex;gap:6px;align-items:center}
+.ao-office-copy input{min-width:140px;font-size:12px;font-weight:500}
+.ao-office-invite{max-width:720px}
+.ao-office-walletlink{display:inline-flex;margin-top:16px;text-decoration:none;color:var(--bo-ink)}
+.ao-office-privacy{font-size:12px;color:var(--bo-muted);padding:8px 0}
+.ao-office-success{font-size:13px;color:#137650;margin:12px 0 0;font-weight:600}
+.ao-office .bo-filters input{width:270px}
+.ao-office button:focus-visible,.ao-office a:focus-visible,.ao-office input:focus-visible,.ao-office select:focus-visible,.ao-office textarea:focus-visible{outline:2px solid #8bb0ff;outline-offset:2px}
+@media(max-width:1200px){.ao-office .bo-main{padding-inline:20px}.ao-office-linkform{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){.ao-office-mobile-wallet{display:inline-block;min-height:32px;padding:5px 9px}.ao-office-split{grid-template-columns:1fr}.ao-office .bo-sidebar nav button{gap:0}.ao-office-top-actions .ao-office-pill{display:none}}
+@media(max-width:480px){.ao-office .bo-main{padding:0 12px 24px}.ao-office-linkform,.ao-office-inline{grid-template-columns:1fr}.ao-office-form input,.ao-office-form textarea,.ao-office-form select{font-size:16px}.ao-office .bo-filters input{width:100%}}

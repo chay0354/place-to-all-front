@@ -116,7 +116,7 @@ async function handle(request, { params }) {
   const out = new NextResponse(text, { status: res.status });
   const ctOut = res.headers.get('content-type');
   if (ctOut) out.headers.set('Content-Type', ctOut);
-  if (pathname.startsWith('/api/admin/')) out.headers.set('Cache-Control', 'private, no-store');
+  if (pathname.startsWith('/api/admin/') || pathname.startsWith('/api/agent-office/')) out.headers.set('Cache-Control', 'private, no-store');
   return out;
 }
 

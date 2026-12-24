@@ -395,12 +395,8 @@ export function AccountPageClient({ initialUser = null, initialProfile = null })
                 onClick={() => setView('payment-links')}
               />
             )}
-            {canSeeAffiliation && (
-              <AccountMenuRow
-                icon={<UsersIcon />}
-                label="Affiliation dashboard"
-                onClick={() => router.push('/dashboard/affiliation')}
-              />
+            {isAgentLike && !isAdminOperatorEmail(user?.email) && (
+              <AccountMenuLink icon={<UsersIcon />} label="Agent Office" href="/agent" />
             )}
             {isAdminOperatorEmail(user?.email) && (
               <AccountMenuLink icon={<ShieldIcon />} label="Back Office" href="/admin" />
