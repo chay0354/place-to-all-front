@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server';
 import { getProfileFromSupabaseServer } from '@/lib/profile-server';
 import { DashboardShell } from './DashboardShell';
 import { ClientRedirect } from '@/components/ClientRedirect';
+import { isAdminOperatorEmail } from '@/lib/admin-config';
 
 export default async function DashboardLayout({ children }) {
   const supabase = await createClient();
@@ -23,6 +24,7 @@ export default async function DashboardLayout({ children }) {
     email: user.email?.trim() || '',
   };
   const initialProfile = {
+    canOpenAgentOffice: ['agent', 'super_agent', 'super_super_agent'].includes(profile?.role) && !isAdminOperatorEmail(user.email),
     avatar_url: profile?.avatar_url || '',
     security_pin_set_at: profile?.security_pin_set_at || null,
   };

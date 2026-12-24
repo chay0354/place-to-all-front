@@ -54,8 +54,9 @@ function buildSections({ canSeeAffiliation, isAdmin }) {
   if (canSeeAffiliation) {
     rewardsItems.push({ label: 'Referral', href: '/dashboard/account/referral', icon: <ReferralIcon /> });
     rewardsItems.push({
-      label: 'Affiliate',
-      href: '/dashboard/affiliation',
+      label: isAdmin ? 'Affiliate' : 'Agent Office',
+      href: isAdmin ? '/dashboard/affiliation' : '/agent',
+      accent: !isAdmin,
       icon: <AffiliateIcon />,
     });
   } else {

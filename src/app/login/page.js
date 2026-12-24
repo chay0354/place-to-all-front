@@ -64,7 +64,7 @@ function LoginPageContent() {
         data: { user },
       } = await supabase.auth.getUser();
       if (user?.id) clearPinUnlocked(user.id);
-      const dest = nextPath && nextPath.startsWith('/') ? nextPath : '/dashboard';
+      const dest = nextPath && nextPath.startsWith('/') && !nextPath.startsWith('//') && !/[\\\\\u0000-\u0020]/.test(nextPath) ? nextPath : '/dashboard';
       router.push(dest);
       router.refresh();
     } catch (err) {
