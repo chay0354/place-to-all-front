@@ -8,12 +8,6 @@ import { BuyProviderList } from '@/components/BuyProviderList';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import { useClientSearchParams } from '@/lib/use-query-param';
 
-function formatFeePct(value) {
-  const n = Math.round(Number(value) * 10) / 10;
-  if (!Number.isFinite(n)) return '0';
-  return Number.isInteger(n) ? String(n) : n.toFixed(1);
-}
-
 function PayLinkPageInner() {
   const params = useParams();
   const searchParams = useClientSearchParams();
@@ -137,15 +131,6 @@ function PayLinkPageInner() {
   }, [token, effectiveCrypto, fixedAmount, usdHint, linkData?.currency]);
 
   const moonPayForLink = !!linkData && !!linkData.currency;
-  const feeBase =
-    linkData?.feeBasePercent != null && Number.isFinite(Number(linkData.feeBasePercent))
-      ? Number(linkData.feeBasePercent)
-      : 4;
-  const feeEarn =
-    linkData?.earnPercent != null && Number.isFinite(Number(linkData.earnPercent))
-      ? Number(linkData.earnPercent)
-      : 0;
-
   if (moonpayReturn) {
     return (
       <div className="app-dark" style={{ minHeight: '100vh', padding: '1.5rem' }}>
@@ -290,21 +275,19 @@ function PayLinkPageInner() {
                 {paying ? 'Processing…' : 'Pay (simulated)'}
               </button>}
               {moonPayForLink && (
+                <>
+                <p className="text-muted" style={{fontSize:'0.8rem'}}>Provider estimates are not final quotes. Any platform ledger fee is separate{linkData?.ledgerFeePercent!=null ? ' ('+Number(linkData.ledgerFeePercent).toLocaleString('en-US',{maximumFractionDigits:6})+'%)' : ''}.</p>
                 <BuyProviderList
                   currency={currency}
-                  usdAmount={
-                    (currency === 'USDT' || currency === 'USDC') && effectiveCrypto > 0
-                      ? effectiveCrypto
-                      : undefined
-                  }
-                  feePercent={feeBase + feeEarn}
-                  feeSummary={`${formatFeePct(feeBase)}% set + ${formatFeePct(feeEarn)}% earn`}
+                  usdAmount={usdHint || ((currency === 'USDT' || currency === 'USDC') && effectiveCrypto > 0 ? effectiveCrypto : undefined)}
+                  cryptoAmount={effectiveCrypto > 0 ? effectiveCrypto : undefined}
                   loadingProviderId={moonPayLoading ? 'moonpay' : null}
                   disabled={paying || moonPayLoading || !(effectiveCrypto > 0)}
                   onSelectProvider={(id) => {
                     if (id === 'moonpay') handleMoonPay();
                   }}
                 />
+                </>
               )}
             </div>
           </>
