@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server';
 import { getProfileFromSupabaseServer } from '@/lib/profile-server';
-import { isAdminOperatorEmail } from '@/lib/admin-config';
+import { isAgentRole } from '@/lib/agent-access';
 import { DashboardClient } from './DashboardClient';
 import { ClientRedirect } from '@/components/ClientRedirect';
 import { joinBackendUrl } from '@/lib/api-base';
@@ -14,13 +14,11 @@ export default async function DashboardPage({ searchParams }) {
 
   let wallets = [];
   let transactions = [];
-  let canSeeAffiliation = false;
+  let isAgentWallet = false;
   let initialCoinGecko = null;
   try {
     const profile = await getProfileFromSupabaseServer(supabase, user.id).catch(() => null);
-    const role = profile?.role || 'regular';
-    const isAgentLike = role === 'agent' || role === 'super_agent' || role === 'super_super_agent';
-    canSeeAffiliation = isAgentLike || role === 'admin' || isAdminOperatorEmail(user.email);
+    isAgentWallet = isAgentRole(profile?.role);
 
     const backendHeaders = await backendUserHeaders(supabase, user.id);
     const [walletsRes, txRes] = await Promise.all([
@@ -66,7 +64,7 @@ export default async function DashboardPage({ searchParams }) {
         initialTransactions={transactions}
         userId={user.id}
         refreshKey={refreshKey}
-        canSeeAffiliation={canSeeAffiliation}
+        isAgentWallet={isAgentWallet}
         initialCoinGecko={initialCoinGecko}
       />
     </>

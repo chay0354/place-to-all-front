@@ -25,7 +25,6 @@ export function DashboardShell({ children, initialUser = null, initialProfile = 
   const isAssets = pathname.startsWith('/dashboard/market');
   const isAccount = pathname.startsWith('/dashboard/account');
   const isCurrency = pathname.startsWith('/dashboard/currency');
-  const canOpenAgentOffice = initialProfile?.canOpenAgentOffice === true;
   const hideHeader = !isHome;
   const isAdmin = pathname.startsWith('/dashboard/admin');
   const hideBottomNav = isCurrency || isAdmin;
@@ -126,7 +125,7 @@ export function DashboardShell({ children, initialUser = null, initialProfile = 
 
       <main>{children}</main>
 
-      <nav className="dash-bottom-nav" aria-label="Main" hidden={hideBottomNav} style={canOpenAgentOffice ? { gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' } : undefined}>
+      <nav className="dash-bottom-nav" aria-label="Main" hidden={hideBottomNav}>
         <Link href="/dashboard" className={isHome ? 'active' : ''}>
           <HomeIcon />
           Home
@@ -143,12 +142,6 @@ export function DashboardShell({ children, initialUser = null, initialProfile = 
           <AssetsIcon />
           Assets
         </Link>
-        {canOpenAgentOffice && (
-          <Link href="/agent" aria-label="Agent Office">
-            <AgentOfficeIcon />
-            Agent
-          </Link>
-        )}
       </nav>
 
       <DepositPaymentSheet open={depositSheetOpen} onClose={() => setDepositSheetOpen(false)} />
@@ -207,15 +200,6 @@ function BuyIcon() {
       <circle cx="12" cy="12" r="9" />
       <path d="M12 7v10" />
       <path d="M8 12h8" />
-    </svg>
-  );
-}
-
-function AgentOfficeIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <rect x="3" y="3" width="18" height="18" rx="3" />
-      <path d="M7 16v-4M12 16V8M17 16v-6" />
     </svg>
   );
 }

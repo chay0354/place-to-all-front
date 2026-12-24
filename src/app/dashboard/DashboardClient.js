@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { AccountInviteCard } from '@/components/AccountInviteCard';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import { computeLiveUsdTotal, walletPricesReady } from '@/lib/coingecko-prices';
 import { getTransactionsForDashboard, getWalletsForDashboard } from '@/lib/api';
@@ -46,7 +45,7 @@ export function DashboardClient({
   initialCoinGecko = null,
   userId,
   refreshKey,
-  canSeeAffiliation = false,
+  isAgentWallet = false,
 }) {
   const hasInitialWallets = Array.isArray(initialWallets);
   const hasInitialTransactions = Array.isArray(initialTransactions);
@@ -326,13 +325,13 @@ export function DashboardClient({
           <span>Withdrawal</span>
         </Link>
         <Link
-          href={canSeeAffiliation ? '/dashboard/affiliation' : '/dashboard/account?view=payment-links'}
+          href={isAgentWallet ? '/dashboard/transfer' : '/dashboard/account?view=payment-links'}
           className="dash-home-quick-action"
         >
           <span className="dash-home-quick-action-icon">
-            <AffiliateIcon />
+            {isAgentWallet ? <SendIcon /> : <AffiliateIcon />}
           </span>
-          <span>Payment links</span>
+          <span>{isAgentWallet ? 'Transfer' : 'Payment links'}</span>
         </Link>
         <Link href="/dashboard/more" className="dash-home-quick-action">
           <span className="dash-home-quick-action-icon">
@@ -341,12 +340,6 @@ export function DashboardClient({
           <span>More</span>
         </Link>
       </div>
-
-      {canSeeAffiliation && (
-        <div className="dash-home-invite">
-          <AccountInviteCard />
-        </div>
-      )}
 
       <section className="dash-home-card dash-home-card--transactions">
         <div className="dash-home-card-head">
@@ -481,6 +474,10 @@ function DepositIcon() {
       <path d="M5 19h14" />
     </svg>
   );
+}
+
+function SendIcon() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z"/></svg>;
 }
 
 function AffiliateIcon() {

@@ -3,14 +3,16 @@ import {useCallback,useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 import appIcon from '../icon.png';
 import {createClient} from '@/lib/supabase/client';
-import {apiRequest,getAffiliationFees,patchAffiliationFees,getAffiliationTeam,patchAffiliationTeamMember,createPaymentLink} from '@/lib/api';
+import {apiRequest,getAffiliationFees,patchAffiliationFees,getAffiliationTeam,patchAffiliationTeamMember,createPaymentLink,getProfileDownline} from '@/lib/api';
 import {siteUrl} from '@/lib/site-url';
 import '../admin/backoffice.css';
 import { clearPinUnlocked } from '@/lib/quick-pin-session';
+import { REFERRAL_INVITE_TIERS, getReferralInviteProgress, formatPct } from '@/lib/referral-invite-tiers';
+import { agentView } from '@/lib/agent-access';
 import './agent-office.css';
 
 const ROLE_LABEL={regular:'Customer',agent:'Agent',super_agent:'Super agent',super_super_agent:'Super super agent'};
-const NAV=[['overview','Overview','▦'],['network','My network','♙'],['traffic','Network traffic','⇄'],['commission','My commissions','◈'],['team','Manage team','⌁'],['links','Payment links','▤'],['invites','Referral link','↗']];
+const NAV=[['overview','Overview','▦'],['network','My network','♙'],['traffic','Network traffic','⇄'],['commission','My commissions','◈'],['team','Manage team','⌁'],['links','Payment links','▤'],['invites','Referrals','↗']];
 const fmtCount=n=>Number(n||0).toLocaleString('en-US');
 const fmtAmount=x=>{let s=String(x??'0');if(!/^-?\d+(\.\d+)?$/.test(s))return s;let [a,b='']=s.split('.');b=b.replace(/0+$/,'');return a.replace(/\B(?=(\d{3})+(?!\d))/g,',')+(b?'.'+b:'');};
 const fmtDate=x=>x?new Date(x).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}):'—';
@@ -82,19 +84,67 @@ function Links({userId}){
   async function deactivate(id){if(busy||!window.confirm('Deactivate this payment link? It will no longer accept new payments.'))return;setBusy(id);setError('');setNotice('');try{await api('/links/'+encodeURIComponent(id)+'/deactivate',{method:'PATCH'});setRev(x=>x+1);setNotice('Payment link deactivated.');}catch(e){setError(e.message);}finally{setBusy('');}}
   return <><section className="bo-panel"><h2>Create a payment link</h2><p className="bo-muted">Create a link for your own account. Creating a new link replaces your current active link.</p><form className="ao-office-form ao-office-linkform" onSubmit={create}><label>Title<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={120} placeholder="Invoice or payment title"/></label><label>Currency<select value={currency} onChange={e=>setCurrency(e.target.value)}>{['USDT','USDC','BTC','ETH'].map(x=><option key={x}>{x}</option>)}</select></label><label>Amount<input type="number" min="0" step="any" required value={amount} onChange={e=>setAmount(e.target.value)} placeholder="Enter amount"/></label><button className="ao-office-primary" disabled={Boolean(busy)||!Number.isFinite(Number(amount))||Number(amount)<=0}>{busy==='create'?'Creating…':'Create link'}</button></form><ErrorBox error={error}/>{notice&&<p role="status" className="ao-office-success">{notice}</p>}</section><ErrorBox error={loadError}/>{loadError?<button className="bo-secondary" onClick={()=>setRev(x=>x+1)}>Retry</button>:!data?<section className="bo-panel"><Empty>Loading your payment links…</Empty></section>:<><Table title="Your payment links" rows={data.rows} cols={[[ 'Title',r=><><strong>{r.title||'Payment request'}</strong><small className="bo-sub">{fmtDate(r.created_at)}</small></>],['Amount',r=>fmtAmount(r.amount)+' '+r.currency],['Status',r=><span className={'ao-office-pill'+(r.active?' ao-office-live':'')}>{r.active?'Active':'Inactive'}</span>],['Link',r=>r.active?<CopyField label="Payment URL" value={siteUrl('/pay/'+r.token)}/>:<span className="bo-muted">Disabled</span>],['Actions',r=>r.active?<button className="bo-secondary" disabled={Boolean(busy)} onClick={()=>deactivate(r.id)}>{busy===r.id?'Disabling…':'Deactivate'}</button>:null]]}/><Pager page={page} total={data.total} onPage={setPage}/></>}</>;
 }
-function Invites({userId,role}){const [url,setUrl]=useState('');useEffect(()=>{setUrl(siteUrl('/register?ref='+encodeURIComponent(userId)))},[userId]);return <section className="bo-panel ao-office-invite"><h2>Your referral link</h2><p className="bo-muted">Share this link to invite people into your referral network. Account approval and registration rules remain unchanged.</p><CopyField label="Referral URL" value={url}/><Link className="bo-secondary ao-office-walletlink" href="/dashboard/account/referral">Open wallet referral page</Link></section>}
+function Invites({userId,role}){
+  const [url,setUrl]=useState(''),[details,setDetails]=useState(null),[error,setError]=useState(''),[revision,setRevision]=useState(0);
+  useEffect(()=>{setUrl(siteUrl('/register?ref='+encodeURIComponent(userId)))},[userId]);
+  useEffect(()=>{
+    let active=true;setDetails(null);setError('');
+    Promise.all([getProfileDownline(),getAffiliationFees()]).then(([downline,fees])=>{
+      if(active)setDetails({count:Array.isArray(downline?.members)?downline.members.length:0,kind:downline?.kind,fees});
+    }).catch(e=>{if(active)setError(e.message||'Unable to load referral progress.');});
+    return()=>{active=false};
+  },[revision,userId]);
+  const progress=details?getReferralInviteProgress(details.count):null;
+  const signupNote=role==='super_super_agent'?'Your link is for super agent signups.':role==='super_agent'?'Your link is for agent signups.':'Your link is for regular customer signups.';
+  return <>
+    <section className="bo-panel ao-office-invite">
+      <h2>Your referral link</h2>
+      <p className="bo-muted">{signupNote} Account approval and registration rules remain unchanged.</p>
+      <CopyField label="Referral URL" value={url}/>
+    </section>
+    <section className="bo-panel">
+      <h2>Card referral reward levels</h2>
+      <p className="bo-muted">The existing referral program counts invitations toward reward levels. Card activation and card-spend rewards launch with the card program. These are program rates, not commission earnings of another agent.</p>
+      <ErrorBox error={error}/>
+      {error?<button className="bo-secondary" onClick={()=>setRevision(x=>x+1)}>Retry</button>:!progress?<Empty>Loading referral progress…</Empty>:<>
+        <div className="ao-referral-metrics">
+          <Metric label={details.kind==='network'?'People in your network':'Invited accounts'} value={fmtCount(details.count)}/>
+          <Metric label="Your level" value={progress.current.label}/>
+          <Metric label="Next unlock" value={progress.isMax?'Max level':fmtCount(progress.remaining)+' left'}/>
+        </div>
+        <div className="ao-referral-progress">
+          <div className="ao-referral-progress-label"><strong>{progress.current.label}{progress.next?' → '+progress.next.label:''}</strong><span>{progress.isMax?'Maximum level reached':fmtCount(progress.progressCurrent)+' / '+fmtCount(progress.progressTarget)+' invitations'}</span></div>
+          <progress aria-label="Progress to next referral level" value={progress.progressRatio} max={1}/>
+        </div>
+      </>}
+      <div className="ao-referral-tiers">{REFERRAL_INVITE_TIERS.map(tier=>{
+        const current=progress?.current.id===tier.id,unlocked=details&&details.count>=tier.friendsRequired;
+        return <article className={'ao-referral-tier'+(current?' ao-referral-tier--current':'')} key={tier.id}>
+          <div className="ao-referral-tier-title"><strong>{tier.label}</strong>{progress&&<span className="ao-office-pill">{current?'Current':unlocked?'Unlocked':'Locked'}</span>}</div>
+          <small className="bo-muted">{tier.friendsRequired===0?'Starter':tier.friendsRequired+' invitations'}</small>
+          <dl><div><dt>Card activation</dt><dd>{formatPct(tier.cardActivationPct)}</dd></div><div><dt>Card spend</dt><dd>{formatPct(tier.cardTransactionPct)}</dd></div><div><dt>Tier 2 program rate</dt><dd>{formatPct(tier.tier2Pct)}</dd></div></dl>
+        </article>
+      })}</div>
+    </section>
+    <section className="bo-panel">
+      <h2>How referral fees work</h2>
+      <p className="bo-muted">{details?.fees?.hierarchyNote||'Crypto-buy commissions are based on your role and your configured rate. Rates are separate from card referral rewards.'}</p>
+      <p className="bo-muted">Your own affiliate take applies to qualifying purchases, in addition to other applicable fees. Review and change your own rate in My commissions.</p>
+    </section>
+  </>;
+}
 
-export default function AgentOffice({userId,email,role,displayName}){
+export default function AgentOffice({userId,email,role,displayName,initialView='overview'}){
   const superAgent=role==='super_agent'||role==='super_super_agent';
   const nav=NAV.filter(([id])=>id!=='team'||superAgent);
-  const [view,setView]=useState('overview'),[period,setPeriod]=useState('all'),[member,setMember]=useState(''),[page,setPage]=useState(0),[refresh,setRefresh]=useState(0),[data,setData]=useState(null),[loadedKey,setLoadedKey]=useState(''),[loading,setLoading]=useState(true),[error,setError]=useState('');
+  const [view,setView]=useState(()=>agentView(initialView,role)),[period,setPeriod]=useState('all'),[member,setMember]=useState(''),[page,setPage]=useState(0),[refresh,setRefresh]=useState(0),[data,setData]=useState(null),[loadedKey,setLoadedKey]=useState(''),[loading,setLoading]=useState(true),[error,setError]=useState('');
   const needsReport=reportViews.includes(view);
   const reportKey=[view,period,member,page,refresh].join('|');
   useEffect(()=>{if(!needsReport)return;let active=true;setLoading(true);setError('');const params=new URLSearchParams({period,page:String(page)});if(view==='traffic'&&member)params.set('memberId',member);api('/report?'+params).then(r=>{if(active){setData(r);setLoadedKey(reportKey);setLoading(false);}}).catch(e=>{if(active){setData(null);setError(e.message||'Unable to load report');setLoadedKey(reportKey);setLoading(false);}});return()=>{active=false};},[needsReport,view,period,member,page,refresh,reportKey]);
   function navigate(id){setView(id);setMember('');setPage(0);}
   function branch(id){setView('traffic');setMember(id);setPage(0);}
   const name=nav.find(n=>n[0]===view)?.[1]||'Overview';
-  const description={overview:'Track the activity of your referral network and your own earnings.',network:'Review your assigned people and open a member’s traffic report.',traffic:'Monitor buys, sells and transfers in your network — no downline commissions.',commission:'Manage your own rate and review credits to your own wallets.',team:'Manage your direct agent relationships and your branch rate.',links:'Create, copy and deactivate your own payment requests.',invites:'Invite people with your personal referral link.'}[view];
+  const description={overview:'Track the activity of your referral network and your own earnings.',network:'Review your assigned people and open a member’s traffic report.',traffic:'Monitor buys, sells and transfers in your network — no downline commissions.',commission:'Manage your own rate and review credits to your own wallets.',team:'Manage your direct agent relationships and your branch rate.',links:'Create, copy and deactivate your own payment requests.',invites:'Share your personal referral link and track your referral reward level.'}[view];
   async function signOut(){clearPinUnlocked(userId);await createClient().auth.signOut({scope:'local'});window.location.assign('/login');}
-  return <div className="bo-shell ao-office"><aside className="bo-sidebar"><Link className="bo-brand" href="/agent"><span className="bo-mark"><img src={appIcon.src} alt="" width={40} height={40} draggable={false}/></span><span>Place to All<small>AGENT OFFICE</small></span></Link><nav aria-label="Agent Office navigation">{nav.map(([id,l,icon])=><button key={id} aria-current={view===id?'page':undefined} onClick={()=>navigate(id)}><span aria-hidden="true">{icon}</span>{l}</button>)}</nav><div className="bo-sidebar-bottom"><Link className="ao-office-wallet-nav" href="/dashboard">↗ Open wallet</Link><div className="bo-user"><span className="bo-avatar">{(displayName||email||'A').slice(0,1).toUpperCase()}</span><div><strong>{ROLE_LABEL[role]}</strong><small>{email}</small></div></div><button onClick={signOut}>Sign out</button></div></aside><main className="bo-main"><header className="bo-top"><span>Agent Office / <strong>{name}</strong></span><div className="ao-office-top-actions"><span className="ao-office-pill">{ROLE_LABEL[role]}</span><Link className="bo-secondary ao-office-mobile-wallet" href="/dashboard">Wallet</Link><button className="bo-secondary bo-mobile-signout" onClick={signOut}>Sign out</button></div></header><div className="bo-heading"><div><h1>{name}</h1><p>{description}</p></div>{needsReport&&<div className="bo-controls"><select aria-label="Reporting period" value={period} onChange={e=>{setPeriod(e.target.value);setPage(0)}}>{periods.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select><button className="bo-secondary" onClick={()=>setRefresh(x=>x+1)}>↻ Refresh</button></div>}</div>{needsReport&&<LedgerNotice/>}{needsReport&&loadedKey===reportKey&&error?<ErrorBox error={error}/>:needsReport&&(!data||loading||loadedKey!==reportKey)?<section className="bo-panel"><Empty>Loading your workspace…</Empty></section>:view==='overview'?<Overview data={data} onNavigate={navigate}/>:view==='network'?<Network members={data.members} userId={userId} onBranch={branch}/>:view==='traffic'?<Traffic data={data} member={member} onMember={v=>{setMember(v);setPage(0)}} page={page} onPage={setPage}/>:view==='commission'?<Commissions data={data} page={page} onPage={setPage}/>:view==='team'&&superAgent?<Team/>:view==='links'?<Links userId={userId}/>:view==='invites'?<Invites userId={userId} role={role}/>:null}</main></div>
+  return <div className="bo-shell ao-office"><aside className="bo-sidebar"><Link className="bo-brand" href="/agent"><span className="bo-mark"><img src={appIcon.src} alt="" width={40} height={40} draggable={false}/></span><span>Place to All<small>AGENT OFFICE</small></span></Link><nav aria-label="Agent Office navigation">{nav.map(([id,l,icon])=><button key={id} aria-current={view===id?'page':undefined} onClick={()=>navigate(id)}><span aria-hidden="true">{icon}</span>{l}</button>)}</nav><div className="bo-sidebar-bottom"><div className="bo-user"><span className="bo-avatar">{(displayName||email||'A').slice(0,1).toUpperCase()}</span><div><strong>{ROLE_LABEL[role]}</strong><small>{email}</small></div></div><button onClick={signOut}>Sign out</button></div></aside><main className="bo-main"><header className="bo-top"><span>Agent Office / <strong>{name}</strong></span><div className="ao-office-top-actions"><span className="ao-office-pill">{ROLE_LABEL[role]}</span><button className="bo-secondary bo-mobile-signout" onClick={signOut}>Sign out</button></div></header><div className="bo-heading"><div><h1>{name}</h1><p>{description}</p></div>{needsReport&&<div className="bo-controls"><select aria-label="Reporting period" value={period} onChange={e=>{setPeriod(e.target.value);setPage(0)}}>{periods.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select><button className="bo-secondary" onClick={()=>setRefresh(x=>x+1)}>↻ Refresh</button></div>}</div>{needsReport&&<LedgerNotice/>}{needsReport&&loadedKey===reportKey&&error?<ErrorBox error={error}/>:needsReport&&(!data||loading||loadedKey!==reportKey)?<section className="bo-panel"><Empty>Loading your workspace…</Empty></section>:view==='overview'?<Overview data={data} onNavigate={navigate}/>:view==='network'?<Network members={data.members} userId={userId} onBranch={branch}/>:view==='traffic'?<Traffic data={data} member={member} onMember={v=>{setMember(v);setPage(0)}} page={page} onPage={setPage}/>:view==='commission'?<Commissions data={data} page={page} onPage={setPage}/>:view==='team'&&superAgent?<Team/>:view==='links'?<Links userId={userId}/>:view==='invites'?<Invites userId={userId} role={role}/>:null}</main></div>
 }

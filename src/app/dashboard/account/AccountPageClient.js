@@ -5,11 +5,11 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
-import { getTransactions, getProfile, getProfileDownline, createPaymentLink, listPaymentLinks } from '@/lib/api';
+import { getTransactions, getProfile, createPaymentLink, listPaymentLinks } from '@/lib/api';
 import { isAdminOperatorEmail } from '@/lib/admin-config';
 import { siteUrl } from '@/lib/site-url';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
-import { AccountInviteCard } from '@/components/AccountInviteCard';
+import { isAgentRole } from '@/lib/agent-access';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import { DashScreenHeader } from '@/components/DashScreenHeader';
 import { resolveUserCountryIso } from '@/lib/phone-country';
@@ -85,17 +85,11 @@ export function AccountPageClient({ initialUser = null, initialProfile = null })
   const [plAmount, setPlAmount] = useState('');
   const [plLoading, setPlLoading] = useState(false);
   const [plMessage, setPlMessage] = useState('');
-  const [downline, setDownline] = useState(null);
-  const [downlineLoading, setDownlineLoading] = useState(false);
   const [view, setView] = useState('hub');
   const [idModalOpen, setIdModalOpen] = useState(false);
   const [copied, setCopied] = useState('');
   const router = useRouter();
   const viewParam = useQueryParam('view');
-
-  useEffect(() => {
-    if (viewParam === 'payment-links') setView('payment-links');
-  }, [viewParam]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -143,37 +137,18 @@ export function AccountPageClient({ initialUser = null, initialProfile = null })
     };
   }, [user?.id, initialProfile]);
 
-  useEffect(() => {
-    if (view !== 'downline') {
-      return;
-    }
-    const r = profile?.role;
-    if (r !== 'agent' && r !== 'super_agent' && r !== 'super_super_agent') {
-      setDownline(null);
-      return;
-    }
-    setDownlineLoading(true);
-    getProfileDownline()
-      .then((d) => setDownline(d && typeof d === 'object' ? d : { kind: 'none', members: [] }))
-      .catch(() =>
-        setDownline({ kind: r === 'super_agent' || r === 'super_super_agent' ? 'agents' : 'regulars', members: [] }),
-      )
-      .finally(() => setDownlineLoading(false));
-  }, [view, profile?.role]);
-
-  const isAgentLike =
-    profile?.role === 'agent' || profile?.role === 'super_agent' || profile?.role === 'super_super_agent';
-  const isAdmin = profile?.role === 'admin' || isAdminOperatorEmail(user?.email);
-  const canSeeAffiliation = isAgentLike || isAdmin;
-
   const idVerified = Boolean(profile?.id_document_path && profile?.id_document_back_path);
   const idPartial = Boolean(profile?.id_document_path || profile?.id_document_back_path) && !idVerified;
 
   const canManagePaymentLinks = useMemo(() => {
     if (profile == null) return false;
     const role = profile.role || 'regular';
-    return ['regular', 'agent', 'super_agent', 'super_super_agent', 'admin'].includes(role);
+    return !isAgentRole(role) && ['regular', 'admin'].includes(role);
   }, [profile]);
+
+  useEffect(() => {
+    if (viewParam === 'payment-links' && profileReady) setView(canManagePaymentLinks ? 'payment-links' : 'hub');
+  }, [viewParam, profileReady, canManagePaymentLinks]);
 
   function refreshPaymentLinks() {
     if (!user?.id || !token || !canManagePaymentLinks) return;
@@ -261,12 +236,6 @@ export function AccountPageClient({ initialUser = null, initialProfile = null })
         ? 'Payment links'
         : view === 'transactions'
           ? 'Transaction history'
-          : view === 'downline'
-            ? profile?.role === 'super_super_agent'
-              ? 'Your team'
-              : profile?.role === 'super_agent'
-                ? 'Your agents'
-                : 'Users you referred'
             : view === 'about'
               ? 'About us'
               : view === 'community'
@@ -370,7 +339,6 @@ export function AccountPageClient({ initialUser = null, initialProfile = null })
                 <ChevronRightIcon />
               </Link>
 
-              {canSeeAffiliation && <AccountInviteCard />}
             </div>
           )}
 
@@ -394,9 +362,6 @@ export function AccountPageClient({ initialUser = null, initialProfile = null })
                 label="Payment links"
                 onClick={() => setView('payment-links')}
               />
-            )}
-            {isAgentLike && !isAdminOperatorEmail(user?.email) && (
-              <AccountMenuLink icon={<UsersIcon />} label="Agent Office" href="/agent" />
             )}
             {isAdminOperatorEmail(user?.email) && (
               <AccountMenuLink icon={<ShieldIcon />} label="Back Office" href="/admin" />
@@ -605,44 +570,6 @@ export function AccountPageClient({ initialUser = null, initialProfile = null })
         </div>
       )}
 
-      {view === 'downline' && isAgentLike && (
-        <div className="account-subview">
-          <p className="account-subview-lead">
-            {profile?.role === 'super_super_agent'
-              ? 'Super agents (and any legacy agents) who signed up with your invite link.'
-              : profile?.role === 'super_agent'
-                ? 'Agents who signed up with your super-agent invite link.'
-                : 'Regular users who joined with your invite link.'}
-          </p>
-          <div className="account-panel account-panel--flush">
-            {downlineLoading ? (
-              <AppLoadingScreen fullScreen={false} className="app-loading-screen--section" size={56} />
-            ) : !downline?.members?.length ? (
-              <p className="account-empty">No one yet.</p>
-            ) : (
-              <ul className="account-member-list">
-                {downline.members.map((m) => (
-                  <li key={m.id} className="account-member-item">
-                    <div className="account-member-email">{m.email || '—'}</div>
-                    <div className="account-member-meta">
-                      {m.display_name || m.username || '—'}
-                      {profile?.role === 'super_super_agent' && (
-                        <> · {m.role === 'super_agent' ? 'Super agent' : m.role === 'agent' ? 'Agent' : m.role || '—'}</>
-                      )}
-                    </div>
-                    {m.created_at && (
-                      <div className="account-member-date">
-                        Joined {new Date(m.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-      )}
-
       {view === 'community' && <AccountCommunity />}
 
       {view === 'security' && (
@@ -804,16 +731,6 @@ function LinkIcon() {
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden>
       <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
       <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-    </svg>
-  );
-}
-
-function UsersIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden>
-      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-      <circle cx="9" cy="7" r="4" />
-      <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
     </svg>
   );
 }

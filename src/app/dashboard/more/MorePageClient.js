@@ -3,8 +3,8 @@
 import Link from 'next/link';
 import { DashScreenHeader } from '@/components/DashScreenHeader';
 
-export function MorePageClient({ canSeeAffiliation = false, isAdmin = false }) {
-  const sections = buildSections({ canSeeAffiliation, isAdmin });
+export function MorePageClient({ isAgentWallet = false, isAdmin = false }) {
+  const sections = buildSections({ isAgentWallet, isAdmin });
 
   return (
     <div className="more-screen dash-screen">
@@ -29,7 +29,7 @@ export function MorePageClient({ canSeeAffiliation = false, isAdmin = false }) {
   );
 }
 
-function buildSections({ canSeeAffiliation, isAdmin }) {
+function buildSections({ isAgentWallet, isAdmin }) {
   const finance = {
     title: 'Finance',
     items: [
@@ -50,30 +50,13 @@ function buildSections({ canSeeAffiliation, isAdmin }) {
     ],
   };
 
-  const rewardsItems = [];
-  if (canSeeAffiliation) {
-    rewardsItems.push({ label: 'Referral', href: '/dashboard/account/referral', icon: <ReferralIcon /> });
-    rewardsItems.push({
-      label: isAdmin ? 'Affiliate' : 'Agent Office',
-      href: isAdmin ? '/dashboard/affiliation' : '/agent',
-      accent: !isAdmin,
-      icon: <AffiliateIcon />,
-    });
-  } else {
-    rewardsItems.push({
-      label: 'Payment links',
-      href: '/dashboard/account?view=payment-links',
-      icon: <ReferralIcon />,
-    });
-    rewardsItems.push({
-      label: 'Be an admin',
-      href: '/register?type=agent',
-      icon: <AdminBadgeIcon />,
-      accent: true,
-    });
-  }
-
-  const rewards = { title: 'Rewards', items: rewardsItems };
+  const services = {
+    title: 'Services',
+    items: [
+      { label: 'Payment links', href: '/dashboard/account?view=payment-links', icon: <ReferralIcon /> },
+      ...(!isAdmin ? [{ label: 'Become an agent', href: '/register?type=agent', icon: <AdminBadgeIcon />, accent: true }] : []),
+    ],
+  };
 
   const accountItems = [
     { label: 'Profile', href: '/dashboard/account', icon: <ProfileIcon /> },
@@ -83,7 +66,7 @@ function buildSections({ canSeeAffiliation, isAdmin }) {
   }
   const account = { title: 'Account', items: accountItems };
 
-  return [finance, card, rewards, account];
+  return [finance, card, ...(!isAgentWallet ? [services] : []), account];
 }
 
 function BuyIcon() {
@@ -164,15 +147,6 @@ function ReferralIcon() {
       <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
       <circle cx="9" cy="7" r="4" />
       <path d="M19 8v6M22 11h-6" />
-    </svg>
-  );
-}
-
-function AffiliateIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M3 3v18h18" />
-      <path d="M7 15l4-4 3 3 5-6" />
     </svg>
   );
 }
