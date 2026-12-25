@@ -8,7 +8,6 @@ import { isAgentRole, agentView, agentLoginPath } from '@/lib/agent-access';
 
 export const dynamic='force-dynamic';
 export default async function AgentPage({searchParams}){
-  if (searchParams?.view === 'links') redirect('/dashboard/account?view=payment-links');
   const requestedView=agentView(searchParams?.view);
   const supabase=await createClient();
   const {data:{user}}=await supabase.auth.getUser();

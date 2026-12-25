@@ -13,7 +13,7 @@ function PayLinkPageInner() {
   const searchParams = useClientSearchParams();
   const router = useRouter();
   const token = params?.token || '';
-  const thankyou = searchParams.get('thankyou') === '1';
+  const thankyou = process.env.NODE_ENV !== 'production' && searchParams.get('thankyou') === '1';
   const moonpayReturn = searchParams.get('moonpay') === 'return';
 
   const [linkData, setLinkData] = useState(null);
@@ -35,7 +35,8 @@ function PayLinkPageInner() {
   const fixedAmount =
     linkData?.amount != null && Number(linkData.amount) > 0 ? Number(linkData.amount) : null;
   const currency = linkData?.currency ? String(linkData.currency).toUpperCase() : '';
-  const effectiveCrypto = fixedAmount ?? (Number(flexAmount) > 0 ? Number(flexAmount) : 0);
+  const additive = linkData?.paymentModel === 'additive';
+  const effectiveCrypto = additive ? Number(linkData.totalAmount) : fixedAmount ?? (Number(flexAmount) > 0 ? Number(flexAmount) : 0);
 
   useEffect(() => {
     if (!(effectiveCrypto > 0) || !currency) {
@@ -130,7 +131,7 @@ function PayLinkPageInner() {
     }
   }, [token, effectiveCrypto, fixedAmount, usdHint, linkData?.currency]);
 
-  const moonPayForLink = !!linkData && !!linkData.currency;
+  const moonPayForLink = !!linkData && !!linkData.currency && !additive;
   if (moonpayReturn) {
     return (
       <div className="app-dark" style={{ minHeight: '100vh', padding: '1.5rem' }}>
@@ -225,8 +226,14 @@ function PayLinkPageInner() {
             <div className="pay-request-card">
               <div><strong>Asset:</strong> {linkData.currency}</div>
               {fixedAmount != null && (
-                <div className="pay-request-line"><strong>Amount:</strong> {String(fixedAmount)} {linkData.currency}</div>
+                <div className="pay-request-line"><strong>{additive?'Requested amount:':'Amount:'}</strong> {String(fixedAmount)} {linkData.currency}</div>
               )}
+              {additive&&<>
+                <div className="pay-request-line"><strong>Agent commission ({linkData.agentFeePercent}%):</strong> {linkData.agentFeeAmount} {currency}</div>
+                <div className="pay-request-line"><strong>Platform fee ({linkData.systemFeePercent}%):</strong> {linkData.systemFeeAmount} {currency}</div>
+                <div className="pay-request-line" style={{borderTop:'1px solid var(--dash-border)',paddingTop:10,marginTop:10}}><strong>Total to pay:</strong> {linkData.totalAmount} {currency}</div>
+                <div className="auth-sub" style={{fontSize:12,marginTop:8}}>Payment provider fees and exchange rate, if applicable, are separate.</div>
+              </>}
               {fixedAmount == null && (
                 <div className="form-group" style={{ marginTop: '0.75rem', marginBottom: 0 }}>
                   <label className="form-label" htmlFor="pay-flex-amount">Amount ({linkData.currency})</label>
@@ -255,6 +262,7 @@ function PayLinkPageInner() {
               then close this link so it cannot be reused.
             </div>}
 
+            {additive&&<div className="alert alert-error" role="status" style={{marginTop:16}}>Live payment is not available for this link yet. The commission settlement connection is not configured. No payment has been initiated.</div>}
             {moonPayForLink && (
               <p className="auth-sub" style={{ marginTop: '1rem', fontSize: '0.8125rem', lineHeight: 1.45 }}>
                 Pay with card/bank via MoonPay. For EVM tokens on this link, crypto can go to the recipient’s linked

@@ -1,6 +1,6 @@
 // The database remains authoritative for account roles and API access.
 const AGENT_ROLES = new Set(['agent', 'super_agent', 'super_super_agent']);
-const VIEWS = new Set(['overview', 'network', 'traffic', 'commission', 'team', 'invites']);
+const VIEWS = new Set(['overview', 'network', 'traffic', 'commission', 'team', 'links', 'invites']);
 
 export function isAgentRole(role) {
   return AGENT_ROLES.has(role);
