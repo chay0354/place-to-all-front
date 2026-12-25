@@ -5,11 +5,9 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
-import { getTransactions, getProfile, createPaymentLink, listPaymentLinks } from '@/lib/api';
-import { isAdminOperatorEmail } from '@/lib/admin-config';
-import { siteUrl } from '@/lib/site-url';
+import { getTransactions, getProfile } from '@/lib/api';
+import { WalletPaymentLinks } from './WalletPaymentLinks';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
-import { isAgentRole } from '@/lib/agent-access';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import { DashScreenHeader } from '@/components/DashScreenHeader';
 import { resolveUserCountryIso } from '@/lib/phone-country';
@@ -79,12 +77,6 @@ export function AccountPageClient({ initialUser = null, initialProfile = null })
   const [loading, setLoading] = useState(!initialUser);
   const [profileReady, setProfileReady] = useState(Boolean(initialProfile));
   const [profile, setProfile] = useState(initialProfile);
-  const [paymentLinks, setPaymentLinks] = useState([]);
-  const [plTitle, setPlTitle] = useState('');
-  const [plCurrency, setPlCurrency] = useState('USDT');
-  const [plAmount, setPlAmount] = useState('');
-  const [plLoading, setPlLoading] = useState(false);
-  const [plMessage, setPlMessage] = useState('');
   const [view, setView] = useState('hub');
   const [idModalOpen, setIdModalOpen] = useState(false);
   const [copied, setCopied] = useState('');
@@ -143,24 +135,12 @@ export function AccountPageClient({ initialUser = null, initialProfile = null })
   const canManagePaymentLinks = useMemo(() => {
     if (profile == null) return false;
     const role = profile.role || 'regular';
-    return !isAgentRole(role) && ['regular', 'admin'].includes(role);
+    return ['regular', 'agent', 'super_agent', 'super_super_agent', 'admin'].includes(role);
   }, [profile]);
 
   useEffect(() => {
     if (viewParam === 'payment-links' && profileReady) setView(canManagePaymentLinks ? 'payment-links' : 'hub');
   }, [viewParam, profileReady, canManagePaymentLinks]);
-
-  function refreshPaymentLinks() {
-    if (!user?.id || !token || !canManagePaymentLinks) return;
-    listPaymentLinks(user.id, token)
-      .then((list) => setPaymentLinks(Array.isArray(list) ? list : []))
-      .catch(() => setPaymentLinks([]));
-  }
-
-  useEffect(() => {
-    if (view !== 'payment-links' || !canManagePaymentLinks || !user?.id || !token) return;
-    refreshPaymentLinks();
-  }, [view, canManagePaymentLinks, user?.id, token]);
 
   async function handleLogout() {
     const supabase = createClient();
@@ -189,6 +169,7 @@ export function AccountPageClient({ initialUser = null, initialProfile = null })
 
   function goHub() {
     setView('hub');
+    if (viewParam === 'payment-links') router.replace('/dashboard/account');
   }
 
   function goBack() {
@@ -363,9 +344,6 @@ export function AccountPageClient({ initialUser = null, initialProfile = null })
                 onClick={() => setView('payment-links')}
               />
             )}
-            {isAdminOperatorEmail(user?.email) && (
-              <AccountMenuLink icon={<ShieldIcon />} label="Back Office" href="/admin" />
-            )}
             <AccountMenuRow
               icon={<CommunityIcon />}
               label="Community"
@@ -448,98 +426,7 @@ export function AccountPageClient({ initialUser = null, initialProfile = null })
         </div>
       )}
 
-      {view === 'payment-links' && canManagePaymentLinks && (
-        <div className="account-subview">
-          <p className="account-subview-lead">
-            Create a fixed-amount link: anyone can open it and pay in one tap (no sign-in). Funds credit your in-app wallet.
-          </p>
-          <div className="account-panel">
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!user?.id) return;
-                setPlLoading(true);
-                setPlMessage('');
-                const n = Number(plAmount);
-                if (!plAmount.trim() || Number.isNaN(n) || n <= 0) {
-                  setPlMessage('Enter an amount greater than 0.');
-                  setPlLoading(false);
-                  return;
-                }
-                try {
-                  const body = { currency: plCurrency, amount: n, title: plTitle.trim() || undefined };
-                  await createPaymentLink(user.id, body, token);
-                  setPlTitle('');
-                  setPlAmount('');
-                  setPlMessage('Link created.');
-                  refreshPaymentLinks();
-                } catch (err) {
-                  setPlMessage(err?.message || 'Failed');
-                } finally {
-                  setPlLoading(false);
-                }
-              }}
-            >
-              <div className="form-group">
-                <label className="form-label">Title (optional)</label>
-                <input className="form-input account-input" value={plTitle} onChange={(e) => setPlTitle(e.target.value)} placeholder="e.g. Invoice #12" />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Currency</label>
-                <select className="form-select account-input" value={plCurrency} onChange={(e) => setPlCurrency(e.target.value)}>
-                  <option value="USDT">USDT</option>
-                  <option value="USDC">USDC</option>
-                  <option value="ETH">ETH</option>
-                  <option value="BTC">BTC</option>
-                </select>
-              </div>
-              <div className="form-group">
-                <label className="form-label">Amount</label>
-                <input
-                  className="form-input account-input"
-                  type="number"
-                  step="any"
-                  min="0"
-                  required
-                  value={plAmount}
-                  onChange={(e) => setPlAmount(e.target.value)}
-                  placeholder="e.g. 50"
-                />
-              </div>
-              {plMessage && <p className="account-form-msg">{plMessage}</p>}
-              <button type="submit" className="account-primary-btn" disabled={plLoading}>
-                {plLoading ? 'Creating…' : 'Create payment link'}
-              </button>
-            </form>
-            {paymentLinks.length > 0 && (
-              <div className="account-link-list">
-                <h3 className="account-link-list-title">Your links</h3>
-                {paymentLinks.map((pl) => (
-                  <div key={pl.id} className="account-link-item">
-                    <div className="account-link-item-head">
-                      <strong>{pl.title || 'Payment request'}</strong>
-                      <span>
-                        {pl.currency}
-                        {pl.amount != null && Number(pl.amount) > 0 ? ` · ${pl.amount}` : ''}
-                      </span>
-                    </div>
-                    <div className="account-link-copy-row">
-                      <input readOnly className="account-link-url" value={siteUrl(`/pay/${pl.token}`)} />
-                      <button
-                        type="button"
-                        className="account-secondary-btn"
-                        onClick={() => copyText(`pl-${pl.id}`, siteUrl(`/pay/${pl.token}`))}
-                      >
-                        {copied === `pl-${pl.id}` ? 'Copied' : 'Copy'}
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {view === 'payment-links' && canManagePaymentLinks && <WalletPaymentLinks userId={user.id} />}
 
       {view === 'transactions' && (
         <div className="account-subview">

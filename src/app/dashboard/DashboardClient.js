@@ -45,7 +45,6 @@ export function DashboardClient({
   initialCoinGecko = null,
   userId,
   refreshKey,
-  isAgentWallet = false,
 }) {
   const hasInitialWallets = Array.isArray(initialWallets);
   const hasInitialTransactions = Array.isArray(initialTransactions);
@@ -325,13 +324,13 @@ export function DashboardClient({
           <span>Withdrawal</span>
         </Link>
         <Link
-          href={isAgentWallet ? '/dashboard/transfer' : '/dashboard/account?view=payment-links'}
+          href="/dashboard/account?view=payment-links"
           className="dash-home-quick-action"
         >
           <span className="dash-home-quick-action-icon">
-            {isAgentWallet ? <SendIcon /> : <AffiliateIcon />}
+            <AffiliateIcon />
           </span>
-          <span>{isAgentWallet ? 'Transfer' : 'Payment links'}</span>
+          <span>Payment links</span>
         </Link>
         <Link href="/dashboard/more" className="dash-home-quick-action">
           <span className="dash-home-quick-action-icon">

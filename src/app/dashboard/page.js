@@ -1,6 +1,4 @@
 import { createClient } from '@/lib/supabase/server';
-import { getProfileFromSupabaseServer } from '@/lib/profile-server';
-import { isAgentRole } from '@/lib/agent-access';
 import { DashboardClient } from './DashboardClient';
 import { ClientRedirect } from '@/components/ClientRedirect';
 import { joinBackendUrl } from '@/lib/api-base';
@@ -14,12 +12,8 @@ export default async function DashboardPage({ searchParams }) {
 
   let wallets = [];
   let transactions = [];
-  let isAgentWallet = false;
   let initialCoinGecko = null;
   try {
-    const profile = await getProfileFromSupabaseServer(supabase, user.id).catch(() => null);
-    isAgentWallet = isAgentRole(profile?.role);
-
     const backendHeaders = await backendUserHeaders(supabase, user.id);
     const [walletsRes, txRes] = await Promise.all([
       fetch(joinBackendUrl(`/api/wallets?_t=${Date.now()}`), {
@@ -64,7 +58,6 @@ export default async function DashboardPage({ searchParams }) {
         initialTransactions={transactions}
         userId={user.id}
         refreshKey={refreshKey}
-        isAgentWallet={isAgentWallet}
         initialCoinGecko={initialCoinGecko}
       />
     </>

@@ -34,7 +34,7 @@ export default function LoginScreen({ mode = 'wallet', nextPath = '', view = 'ov
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState(denied ? 'Agent Office is only available to approved agent accounts.' : '');
+  const [error, setError] = useState(denied ? 'Management login is only available to approved agents and the system administrator.' : '');
   const [loading, setLoading] = useState(false);
   const router = useRouter();
   const supabase = createClient();
@@ -58,14 +58,23 @@ export default function LoginScreen({ mode = 'wallet', nextPath = '', view = 'ov
       const user = data.user;
       if (!user?.id) throw new Error('Unable to sign in. Please try again.');
       clearPinUnlocked(user.id);
+      let dest = safeLocalPath(nextPath) || '/dashboard';
       if (agentMode) {
-        const { data: profile, error: profileError } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle();
-        if (profileError || !isAgentRole(profile?.role) || isAdminOperatorEmail(user.email)) {
-          await supabase.auth.signOut({ scope: 'local' });
-          throw new Error(profileError ? 'Could not verify agent access. Please try again.' : 'This account is not approved for Agent Office. Use Wallet login or contact your administrator.');
+        if (isAdminOperatorEmail(user.email)) {
+          if (!user.email_confirmed_at) {
+            await supabase.auth.signOut({ scope: 'local' });
+            throw new Error('Your administrator email address is not confirmed.');
+          }
+          dest = '/admin';
+        } else {
+          const { data: profile, error: profileError } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle();
+          if (profileError || !isAgentRole(profile?.role)) {
+            await supabase.auth.signOut({ scope: 'local' });
+            throw new Error(profileError ? 'Could not verify agent access. Please try again.' : 'This account is not approved for management access. Use Wallet login or contact your administrator.');
+          }
+          dest = agentWorkspacePath(view);
         }
       }
-      const dest = agentMode ? agentWorkspacePath(view) : (safeLocalPath(nextPath) || '/dashboard');
       router.replace(dest);
       router.refresh();
     } catch (err) {
@@ -95,8 +104,8 @@ export default function LoginScreen({ mode = 'wallet', nextPath = '', view = 'ov
             </span>
           </Link>
           <p className="login-kicker">{agentMode ? 'Agent Office' : 'Personal wallet'}</p>
-          <h1>{agentMode ? 'Your network, one place.' : 'Your money, one place.'}</h1>
-          <p className="login-lede">{agentMode ? 'Manage your agents, traffic, commission and payment links in your own dedicated workspace.' : 'Buy, send and manage your money in your personal wallet.'}</p>
+          <h1>{agentMode ? 'Your management workspace.' : 'Your money, one place.'}</h1>
+          <p className="login-lede">{agentMode ? 'Sign in to manage your agent network or, for authorized administrators, the entire platform.' : 'Buy, send and manage your money in your personal wallet.'}</p>
           <ul className="login-points">
             {(agentMode ? ['Network traffic', 'Your commissions', 'Referral management'] : ['Live USD rates', 'Cards and transfers', 'Your balance']).map(point => <li key={point}>{point}</li>)}
           </ul>
@@ -105,10 +114,10 @@ export default function LoginScreen({ mode = 'wallet', nextPath = '', view = 'ov
       <main className="login-panel">
         <div className="login-workspace-choice" aria-label="Choose where to sign in">
           <Link href={'/login' + resetQuery} className={'login-workspace-option' + (!agentMode ? ' login-workspace-option--selected' : '')} aria-current={!agentMode ? 'page' : undefined}><WorkspaceIcon agent={false} /><span><strong>Wallet login</strong><small>Personal account</small></span></Link>
-          <Link href={'/agent/login' + resetQuery} className={'login-workspace-option' + (agentMode ? ' login-workspace-option--selected' : '')} aria-current={agentMode ? 'page' : undefined}><WorkspaceIcon agent /><span><strong>Agent login</strong><small>Management office</small></span></Link>
+          <Link href={'/agent/login' + resetQuery} className={'login-workspace-option' + (agentMode ? ' login-workspace-option--selected' : '')} aria-current={agentMode ? 'page' : undefined}><WorkspaceIcon agent /><span><strong>Agent login</strong><small>Agents &amp; administrators</small></span></Link>
         </div>
         <h2>{agentMode ? 'Agent sign in' : 'Wallet sign in'}</h2>
-        <p className="login-panel-sub">{agentMode ? 'For approved agent, super agent and super super agent accounts.' : 'Welcome back. Use the email on your account.'}</p>
+        <p className="login-panel-sub">{agentMode ? 'For approved agents, super agents, super super agents and the system administrator.' : 'Welcome back. Use the email on your account.'}</p>
         {passwordReset && <p role="status" className="login-panel-sub">Password updated. Sign in with your new password.</p>}
         <form onSubmit={handleSubmit} className="login-form">
           <div className="login-field">
@@ -182,7 +191,7 @@ export default function LoginScreen({ mode = 'wallet', nextPath = '', view = 'ov
           </Link>
           {error && <div className="alert alert-error">{error}</div>}
           <button type="submit" className="login-submit" disabled={!canSubmit}>
-            {loading ? 'Signing in…' : agentMode ? 'Sign in to Agent Office' : 'Sign in to wallet'}
+            {loading ? 'Signing in…' : agentMode ? 'Sign in to management' : 'Sign in to wallet'}
           </button>
           {!agentMode && <p className="login-alt">
             No account?

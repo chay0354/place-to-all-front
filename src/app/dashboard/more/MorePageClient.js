@@ -37,6 +37,7 @@ function buildSections({ isAgentWallet, isAdmin }) {
       { label: 'Deposit', href: '/dashboard/deposit', icon: <DepositIcon /> },
       { label: 'Withdrawal', href: '/dashboard/sell', icon: <SellIcon /> },
       { label: 'Assets', href: '/dashboard/market', icon: <AssetsIcon /> },
+      { label: 'Transfer', href: '/dashboard/transfer', icon: <TransferIcon /> },
     ],
   };
 
@@ -54,19 +55,16 @@ function buildSections({ isAgentWallet, isAdmin }) {
     title: 'Services',
     items: [
       { label: 'Payment links', href: '/dashboard/account?view=payment-links', icon: <ReferralIcon /> },
-      ...(!isAdmin ? [{ label: 'Become an agent', href: '/register?type=agent', icon: <AdminBadgeIcon />, accent: true }] : []),
+      ...(!isAdmin && !isAgentWallet ? [{ label: 'Become an agent', href: '/register?type=agent', icon: <AdminBadgeIcon />, accent: true }] : []),
     ],
   };
 
   const accountItems = [
     { label: 'Profile', href: '/dashboard/account', icon: <ProfileIcon /> },
   ];
-  if (isAdmin) {
-    accountItems.push({ label: 'Admin', href: '/dashboard/admin', icon: <ShieldIcon /> });
-  }
   const account = { title: 'Account', items: accountItems };
 
-  return [finance, card, ...(!isAgentWallet ? [services] : []), account];
+  return [finance, card, services, account];
 }
 
 function BuyIcon() {
@@ -176,3 +174,5 @@ function ShieldIcon() {
     </svg>
   );
 }
+
+function TransferIcon() { return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7h17m-5-5 5 5-5 5M21 17H4m5-5-5 5 5 5"/></svg>; }
