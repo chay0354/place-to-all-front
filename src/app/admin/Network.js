@@ -7,7 +7,6 @@ import { adminListUsers, adminCreateAgent, adminUpdateUser } from '@/lib/api';
 import { isAdminOperatorEmail } from '@/lib/admin-config';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import Analytics from '../dashboard/admin/Analytics';
-import {AgentNetworkMap} from '@/components/AgentNetworkMap';
 import '../dashboard/admin/admin.css';
 
 const LABELS = {regular:'Customer', agent:'Agent', super_agent:'Super agent', super_super_agent:'Super super agent', admin:'Admin'};
@@ -190,7 +189,7 @@ function Editor({user,users,children,onClose,onSave}) {
     </form>
   </dialog>;
 }
-export default function Network({ initialTab='map' }) {
+export default function Network({ initialTab='agents' }) {
   const [operator,setOperator]=useState(null),[loading,setLoading]=useState(true),[forbidden,setForbidden]=useState(false);
   const [users,setUsers]=useState([]),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [tab,setTab]=useState(initialTab),[query,setQuery]=useState(''),[roleFilter,setRoleFilter]=useState('all'),[unassigned,setUnassigned]=useState(false),[page,setPage]=useState(0),[refreshing,setRefreshing]=useState(false),[editor,setEditor]=useState(null);
@@ -223,9 +222,6 @@ export default function Network({ initialTab='map' }) {
     for(const u of users)if(!seen.has(u.id)){result.push(u);mark(u.id);}
     return result.sort((a,b)=>(RANK[b.role]??-1)-(RANK[a.role]??-1)||title(a).localeCompare(title(b)));
   },[users,byId,children]);
-  const orbitRoot=useMemo(()=>({id:'__platform_network__',name:'Place to All',role:'hub'}),[]);
-  const orbitMembers=useMemo(()=>users.map(u=>({id:u.id,name:title(u),role:roleOf(u),parentId:u.referred_by_id})),[users]);
-  const orbitRoots=useMemo(()=>roots.map(u=>u.id),[roots]);
   const q=query.trim().toLowerCase();
   const visible=useMemo(()=>{const m=new Set();for(const u of users)if(queryMatch(u,q)){let cur=u;while(cur&&!m.has(cur.id)){m.add(cur.id);cur=byId.get(cur.referred_by_id);}}return m;},[users,q,byId]);
   const agents=users.filter(isAgent), count=(tier)=>agents.filter(u=>u.role===tier).length;
@@ -250,8 +246,8 @@ export default function Network({ initialTab='map' }) {
     {notice&&<div className="ao-success" role="status">{notice}<button className="ao-icon-btn" aria-label="Dismiss" onClick={()=>setNotice('')}><Icon name="close"/></button></div>}
     {error&&<div className="ao-error" role="alert">{error} <button className="ao-text-btn" onClick={refresh}>Retry</button></div>}
     <section className="ao-panel">
-      <div className="ao-panel-top"><div className="ao-tabs" aria-label="Management views">{[['map','Network map'],['agents','Agents'],['all','All accounts'],['tree','Network tree']].map(([id,label])=><button type="button" key={id} className={id===tab?'active':''} aria-pressed={id===tab} onClick={()=>switchTab(id)}>{label}</button>)}</div>{tab!=='analytics'&&<button className="ao-button ao-secondary ao-refresh" disabled={refreshing} onClick={refresh}><Icon name="refresh"/>{refreshing?'Refreshing…':'Refresh'}</button>}</div>
-      {tab==='map'?<div className="ao-network"><AgentNetworkMap root={orbitRoot} members={orbitMembers} rootIds={orbitRoots} actionLabel="Edit account" canAction={node=>{const u=byId.get(node.id);return Boolean(u&&!u.is_operator&&u.role!=='admin')}} onAction={node=>{const u=byId.get(node.id);if(u&&!u.is_operator&&u.role!=='admin'){setNotice('');setEditor({user:u});}}}/></div>:tab==='analytics'?<Analytics users={users}/>:<><div className="ao-toolbar">
+      <div className="ao-panel-top"><div className="ao-tabs" aria-label="Management views">{[['agents','Agents'],['all','All accounts'],['tree','Network tree']].map(([id,label])=><button type="button" key={id} className={id===tab?'active':''} aria-pressed={id===tab} onClick={()=>switchTab(id)}>{label}</button>)}</div>{tab!=='analytics'&&<button className="ao-button ao-secondary ao-refresh" disabled={refreshing} onClick={refresh}><Icon name="refresh"/>{refreshing?'Refreshing…':'Refresh'}</button>}</div>
+      {tab==='analytics'?<Analytics users={users}/>:<><div className="ao-toolbar">
         <label className="ao-search"><Icon name="search"/><input aria-label="Search directory" type="search" placeholder="Search by name, email or manager" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/></label>
         {tab!=='tree'&&<><select aria-label="Filter by role" value={roleFilter} onChange={e=>{setRoleFilter(e.target.value);setPage(0);}}><option value="all">All roles</option>{(tab==='all'?['regular',...TIERS,'admin']:TIERS).map(r=><option key={r} value={r}>{roleLabel(r)}</option>)}</select><label className="ao-filter-check"><input type="checkbox" checked={unassigned} onChange={e=>{setUnassigned(e.target.checked);setPage(0);}}/> Unassigned</label></>}
       </div>
