@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse } from 'next/server';
+import { needsEmailMfa, emailMfaPath } from './lib/email-mfa';
 
 const COMING_SOON_HOSTS = new Set(['placetoallwallet.com', 'www.placetoallwallet.com']);
 
@@ -57,6 +58,13 @@ export async function middleware(request) {
     return response;
   }
 
+  const path = request.nextUrl.pathname;
+  const privatePage = /^\/(dashboard|admin|agent)(?:\/|$)/.test(path) && !/^\/(admin|agent)\/login\/?$/.test(path);
+  const privateApi = /^\/api\/(profile|wallets|transactions|id-document)(?:\/|$)/.test(path);
+  function withCookies(out) {
+    for (const cookie of response.cookies.getAll()) out.cookies.set(cookie);
+    return out;
+  }
   try {
     const supabase = createServerClient(url, key, {
       cookies: {
@@ -75,14 +83,15 @@ export async function middleware(request) {
       },
     });
 
-    await supabase.auth.getUser();
+    const {data:{user}} = await supabase.auth.getUser();
+    if (user && (privatePage || privateApi) && await needsEmailMfa(supabase)) {
+      if (privateApi) return withCookies(NextResponse.json({error:'Email verification required',code:'EMAIL_MFA_REQUIRED'},{status:403,headers:{'Cache-Control':'private, no-store'}}));
+      return withCookies(NextResponse.redirect(new URL(emailMfaPath(path+request.nextUrl.search),request.url)));
+    }
   } catch (err) {
     console.error('[middleware] Supabase session refresh failed:', err?.message || err);
-    response = NextResponse.next({
-      request: {
-        headers: request.headers,
-      },
-    });
+    if (privatePage || privateApi) return withCookies(NextResponse.json({error:'Unable to verify your session. Please try again.'},{status:503,headers:{'Cache-Control':'private, no-store'}}));
+    response = NextResponse.next({request:{headers:request.headers}});
   }
 
   return response;
@@ -98,3 +107,4 @@ export const config = {
     '/((?!_next/|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 };
+

@@ -1,3 +1,4 @@
+import { getMfaAuthorizedUser } from '@/lib/email-mfa';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { joinBackendUrl } from '@/lib/api-base';
@@ -21,7 +22,7 @@ async function getAuthedUser() {
 
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await getMfaAuthorizedUser(supabase);
   if (!user) {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
   }
@@ -49,3 +50,4 @@ export async function DELETE() {
     return NextResponse.json({ error: e?.message || 'Could not remove phone' }, { status: 500 });
   }
 }
+

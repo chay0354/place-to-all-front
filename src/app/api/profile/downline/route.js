@@ -1,3 +1,4 @@
+import { getMfaAuthorizedUser } from '@/lib/email-mfa';
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { proxyBackendGet } from '@/lib/backend-proxy';
@@ -16,7 +17,7 @@ export async function GET() {
     }
     const {
       data: { user },
-    } = await supabase.auth.getUser();
+    } = await getMfaAuthorizedUser(supabase);
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     return proxyBackendGet('/api/profile/downline', user.id);
@@ -24,3 +25,4 @@ export async function GET() {
     return NextResponse.json({ error: 'Downline proxy failed', message: e?.message || String(e) }, { status: 500 });
   }
 }
+

@@ -1,3 +1,4 @@
+import { getMfaAuthorizedUser } from '@/lib/email-mfa';
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { IdValidateError, validateIdDocumentWithOpenAI } from '@/lib/id-document-validate';
@@ -24,7 +25,7 @@ export async function POST(request) {
 
     const {
       data: { user },
-    } = await supabase.auth.getUser();
+    } = await getMfaAuthorizedUser(supabase);
     if (!user) return NextResponse.json({ error: 'Unauthorized', code: 'unauthorized' }, { status: 401 });
 
     const form = await request.formData();
@@ -53,3 +54,4 @@ export async function POST(request) {
     );
   }
 }
+
