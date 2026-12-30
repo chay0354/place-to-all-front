@@ -25,7 +25,7 @@ const statuses={
   unavailable:['Checkout unavailable','closed','Live commission settlement is not configured.'],
 };
 // Match Postgres round(numeric,8) exactly, without binary float tie errors.
-function additiveQuote(amount,rate,systemRate) {
+function deductedQuote(amount,rate,systemRate) {
   if(!/^\d+(?:\.\d{1,8})?$/.test(amount)||Number(amount)<=0||Number(amount)>1e7||!validCommission(rate,6))return null;
   const [whole,frac='']=amount.split('.');
   const units=BigInt(whole)*100000000n+BigInt(frac.padEnd(8,'0'));
@@ -33,13 +33,14 @@ function additiveQuote(amount,rate,systemRate) {
   if(!Number.isFinite(Number(systemRate)))return null;
   const agent=cut(Math.round(Number(rate)*100)),system=cut(Math.round(Number(systemRate)*100));
   const n=u=>Number(u)/1e8;
-  return {principal:n(units),agent:n(agent),system:n(system),total:n(units+agent+system),recipient:n(units+agent)};
+  return {principal:n(units),agent:n(agent),system:n(system),total:n(units),recipient:n(units-agent-system)};
 }
 function Snapshot({link}) {
   return link.agent_fee_bps!=null?<div className="pl-snapshot">
     <span>Agent commission <strong>{feeLabel(Number(link.agent_fee_bps)/100)} · {amountLabel(link.agent_fee_amount)} {link.currency}</strong></span>
     <span>Platform fee <strong>{feeLabel(Number(link.system_fee_bps)/100)} · {amountLabel(link.system_fee_amount)} {link.currency}</strong></span>
     <span>Customer total <strong>{amountLabel(link.total_amount)} {link.currency}</strong></span>
+    {link.commission_mode==='deducted'&&<span>Net amount after fees <strong>{amountLabel(link.recipient_amount)} {link.currency}</strong></span>}
   </div>:null;
 }
 function Status({link}) {
@@ -99,7 +100,8 @@ function PaymentLinks({userId,mode}) {
   },[base,userId,page,revision]);
   useEffect(()=>{let active=true;setFeeError('');apiRequest(base+'/fee-preview',{userId,cache:'no-store'}).then(r=>{if(active)setFee(r)}).catch(e=>{if(active)setFeeError(e.message||'Unable to load fee information.');});return()=>{active=false}},[base,userId,revision]);
   const officeAllowed=office&&fee?.canSetAgentCommission===true;
-  const quote=officeAllowed?additiveQuote(amount,commission,fee.additiveSystemFeePercent):null;
+  const deductionReady=officeAllowed&&fee?.commissionCalculation==='deducted';
+  const quote=deductionReady?deductedQuote(amount,commission,fee.commissionSystemFeePercent):null;
   const basicValid=/^\d+(?:\.\d{1,18})?$/.test(amount)&&Number.isFinite(Number(amount))&&Number(amount)>0&&Number(amount)<1e18;
   const valid=!!fee&&basicValid&&(!office||(officeAllowed&&Boolean(quote)));
   const rows=(data?.rows||[]).filter(link=>office?(link.agent_fee_bps!=null):(link.agent_fee_bps==null));
@@ -108,7 +110,7 @@ function PaymentLinks({userId,mode}) {
     if(!window.confirm('Create a new '+(office?'office':'wallet')+' payment link? Any previous active request in this section will be replaced. Links in the other workspace remain unchanged.'))return;
     setBusy('create');setError('');setNotice('');setCreated(null);
     try{
-      const row=await apiRequest(base,{userId,method:'POST',body:JSON.stringify({title:title.trim()||undefined,currency,amount,...(office?{agentFeePercent:commission}:{})})});
+      const row=await apiRequest(base,{userId,method:'POST',body:JSON.stringify({title:title.trim()||undefined,currency,amount,...(office?{agentFeePercent:commission,commissionCalculation:'deducted'}:{})})});
       if(!row?.token)throw new Error('Link created but no URL returned. Refresh your requests.');
       setCreated(row);setTitle('');setAmount('');setNotice('Payment link created.');setPage(0);setRevision(v=>v+1);
     }catch(e){setError(e.message||'Could not create link.');}finally{setBusy('');}
@@ -121,7 +123,7 @@ function PaymentLinks({userId,mode}) {
   }
   const latestCreated=created&&(rows.find(r=>r.id===created.id)||created);
   return <div className={'account-subview pl-workspace'+(office?' ao-office-wallet-links pl-office':'')}>
-    <p className="account-subview-lead">{office?'Create a payment request for your own wallet with a commission added on top of the requested amount.':'Create a simple payment link to receive crypto in your own wallet. No agent commission applies.'}</p>
+    <p className="account-subview-lead">{office?'Create a payment request for your own wallet with the agent commission and platform fee deducted from the requested amount.':'Create a simple payment link to receive crypto in your own wallet. No agent commission applies.'}</p>
     <div className="account-panel pl-form-panel">
       <form onSubmit={create}>
         <div className="form-group"><label className="form-label" htmlFor="pl-title">Title (optional)</label><input id="pl-title" className="form-input account-input" maxLength={120} value={title} onChange={e=>setTitle(e.target.value)} placeholder="e.g. Invoice #12"/></div>
@@ -132,23 +134,24 @@ function PaymentLinks({userId,mode}) {
         {office&&<div className="form-group">
           <label className="form-label" htmlFor="pl-commission">Your commission (%)</label>
           <input id="pl-commission" type="number" inputMode="decimal" min="0" max={fee?.maxAgentCommissionPercent??6} step="0.01" required className="form-input account-input" value={commission} onChange={e=>setCommission(e.target.value)}/>
-          <p className="account-subview-lead pl-note">Choose 0–6% for this request. This is added to the requested amount and platform fee; it does not change your network commission.</p>
+          <p className="account-subview-lead pl-note">Choose 0–6% for this request. Your commission and the platform fee are both deducted from the amount paid. This does not change your network commission.</p>
           {commission!==''&&!validCommission(commission,6)&&<p className="account-form-msg" role="alert">Enter 0–6% with up to two decimal places.</p>}
-          {basicValid&&officeAllowed&&!quote&&validCommission(commission,6)&&<p className="account-form-msg" role="alert">Use an amount up to 10,000,000 with up to eight decimal places.</p>}
+          {basicValid&&deductionReady&&!quote&&validCommission(commission,6)&&<p className="account-form-msg" role="alert">Use an amount up to 10,000,000 with up to eight decimal places.</p>}
         </div>}
-        {office&&officeAllowed?<div className="account-info-card pl-info">
+        {office&&deductionReady?<div className="account-info-card pl-info">
           <div className="account-info-row"><span>Requested amount</span><strong>{quote?amountLabel(quote.principal)+' '+currency:'—'}</strong></div>
           <div className="account-info-row"><span>Your commission</span><strong>{quote?amountLabel(quote.agent)+' '+currency:'—'}</strong></div>
-          <div className="account-info-row"><span>Platform fee ({feeLabel(fee.additiveSystemFeePercent)})</span><strong>{quote?amountLabel(quote.system)+' '+currency:'—'}</strong></div>
+          <div className="account-info-row"><span>Platform fee ({feeLabel(fee.commissionSystemFeePercent)})</span><strong>{quote?amountLabel(quote.system)+' '+currency:'—'}</strong></div>
           <div className="account-info-row"><strong>Customer total</strong><strong>{quote?amountLabel(quote.total)+' '+currency:'—'}</strong></div>
-          <div className="account-info-row"><span>Your total after platform fee</span><strong>{quote?amountLabel(quote.recipient)+' '+currency:'—'}</strong></div>
+          <div className="account-info-row"><strong>Net amount after all fees</strong><strong>{quote?amountLabel(quote.recipient)+' '+currency:'—'}</strong></div>
           <p className="account-subview-lead pl-note">Amounts are fixed at creation. Provider charges are quoted separately.</p>
-          {!fee.additiveLiveCheckoutConfigured&&<p className="pl-warning" role="status">Live commission checkout is not configured yet. You can create and share requests, but customers cannot pay them live.</p>}
+          {!fee.commissionLiveCheckoutConfigured&&<p className="pl-warning" role="status">Live commission checkout is not configured yet. You can create and share requests, but customers cannot pay them live.</p>}
         </div>:null}
         {!office&&fee&&!fee.liveCheckoutConfigured&&<p className="pl-warning" role="status">Live card checkout is not configured.</p>}
         {!fee&&!feeError&&<p className="account-form-msg">Loading payment settings…</p>}
         {feeError&&<p role="alert" className="account-form-msg">{feeError} <button type="button" className="account-secondary-btn" onClick={()=>setRevision(v=>v+1)}>Retry</button></p>}
         {office&&fee&&!officeAllowed&&<p role="alert" className="account-form-msg">Commission payment requests require Agent Office access.</p>}
+        {officeAllowed&&!deductionReady&&<p role="alert" className="account-form-msg">Fee settings are updating. <button type="button" className="account-secondary-btn" onClick={()=>setRevision(v=>v+1)}>Refresh</button></p>}
         <button type="submit" className="account-primary-btn" disabled={Boolean(busy)||!valid}>{busy==='create'?'Creating…':'Create payment link'}</button>
       </form>
       {error&&<p className="account-form-msg" role="alert">{error}</p>}{notice&&<p className="account-form-msg" role="status">{notice}</p>}

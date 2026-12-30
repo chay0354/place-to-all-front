@@ -35,8 +35,9 @@ function PayLinkPageInner() {
   const fixedAmount =
     linkData?.amount != null && Number(linkData.amount) > 0 ? Number(linkData.amount) : null;
   const currency = linkData?.currency ? String(linkData.currency).toUpperCase() : '';
-  const additive = linkData?.paymentModel === 'additive';
-  const effectiveCrypto = additive ? Number(linkData.totalAmount) : fixedAmount ?? (Number(flexAmount) > 0 ? Number(flexAmount) : 0);
+  const deducted = linkData?.paymentModel === 'deducted';
+  const commissionLink = deducted || linkData?.paymentModel === 'additive';
+  const effectiveCrypto = commissionLink ? Number(linkData.totalAmount) : fixedAmount ?? (Number(flexAmount) > 0 ? Number(flexAmount) : 0);
 
   useEffect(() => {
     if (!(effectiveCrypto > 0) || !currency) {
@@ -131,7 +132,7 @@ function PayLinkPageInner() {
     }
   }, [token, effectiveCrypto, fixedAmount, usdHint, linkData?.currency]);
 
-  const moonPayForLink = !!linkData && !!linkData.currency && !additive;
+  const moonPayForLink = !!linkData && !!linkData.currency && !commissionLink;
   if (moonpayReturn) {
     return (
       <div className="app-dark" style={{ minHeight: '100vh', padding: '1.5rem' }}>
@@ -226,12 +227,13 @@ function PayLinkPageInner() {
             <div className="pay-request-card">
               <div><strong>Asset:</strong> {linkData.currency}</div>
               {fixedAmount != null && (
-                <div className="pay-request-line"><strong>{additive?'Requested amount:':'Amount:'}</strong> {String(fixedAmount)} {linkData.currency}</div>
+                <div className="pay-request-line"><strong>{commissionLink?'Requested amount:':'Amount:'}</strong> {String(fixedAmount)} {linkData.currency}</div>
               )}
-              {additive&&<>
+              {commissionLink&&<>
                 <div className="pay-request-line"><strong>Agent commission ({linkData.agentFeePercent}%):</strong> {linkData.agentFeeAmount} {currency}</div>
                 <div className="pay-request-line"><strong>Platform fee ({linkData.systemFeePercent}%):</strong> {linkData.systemFeeAmount} {currency}</div>
                 <div className="pay-request-line" style={{borderTop:'1px solid var(--dash-border)',paddingTop:10,marginTop:10}}><strong>Total to pay:</strong> {linkData.totalAmount} {currency}</div>
+                {deducted&&<div className="pay-request-line"><strong>Net amount after fees:</strong> {linkData.recipientAmount} {currency}</div>}
                 <div className="auth-sub" style={{fontSize:12,marginTop:8}}>Payment provider fees and exchange rate, if applicable, are separate.</div>
               </>}
               {fixedAmount == null && (
@@ -257,12 +259,12 @@ function PayLinkPageInner() {
               )}
             </div>
 
-            {process.env.NODE_ENV !== "production" && <div className="alert alert-success" style={{ marginTop: '1rem', borderRadius: 12, fontSize: '0.8125rem' }}>
+            {process.env.NODE_ENV !== "production" && !deducted && <div className="alert alert-success" style={{ marginTop: '1rem', borderRadius: 12, fontSize: '0.8125rem' }}>
               Demo: tap Pay — no sign-in. We simulate a successful payment, credit the recipient, take the platform fee,
               then close this link so it cannot be reused.
             </div>}
 
-            {additive&&<div className="alert alert-error" role="status" style={{marginTop:16}}>Live payment is not available for this link yet. The commission settlement connection is not configured. No payment has been initiated.</div>}
+            {commissionLink&&<div className="alert alert-error" role="status" style={{marginTop:16}}>Live payment is not available for this link yet. The commission settlement connection is not configured. No payment has been initiated.</div>}
             {moonPayForLink && (
               <p className="auth-sub" style={{ marginTop: '1rem', fontSize: '0.8125rem', lineHeight: 1.45 }}>
                 Pay with card/bank via MoonPay. For EVM tokens on this link, crypto can go to the recipient’s linked
@@ -273,7 +275,7 @@ function PayLinkPageInner() {
             <div style={{ marginTop: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               {payErr && <div className="alert alert-error">{payErr}</div>}
               {moonPayErr && <div className="alert alert-error">{moonPayErr}</div>}
-              {process.env.NODE_ENV !== "production" && <button
+              {process.env.NODE_ENV !== "production" && !deducted && <button
                 type="button"
                 className="btn btn-primary"
                 style={{ width: '100%' }}
