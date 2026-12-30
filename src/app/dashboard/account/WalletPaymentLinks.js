@@ -19,7 +19,7 @@ const statuses={
   failed:['Payment failed','failed','A payment attempt failed. An active link can be retried.'],
   cancelled:['Cancelled','closed','The owner deactivated this request.'],
   replaced:['Replaced','closed','A newer request replaced this link.'],
-  closed:['Closed','closed','Inactive request; no verified payment is recorded.'],
+  closed:['Complete','closed','Request is no longer active; payment has not been verified.'],
   test_payment:['Test payment','closed','A demo ledger entry, not a real payment.'],
   recorded:['Payment recorded','progress','A ledger entry exists, but verified provider settlement is unavailable.'],
   unavailable:['Checkout unavailable','closed','Live commission settlement is not configured.'],
