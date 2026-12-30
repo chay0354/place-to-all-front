@@ -102,7 +102,6 @@ function PaymentLinks({userId,mode}) {
   const quote=officeAllowed?additiveQuote(amount,commission,fee.additiveSystemFeePercent):null;
   const basicValid=/^\d+(?:\.\d{1,18})?$/.test(amount)&&Number.isFinite(Number(amount))&&Number(amount)>0&&Number(amount)<1e18;
   const valid=!!fee&&basicValid&&(!office||(officeAllowed&&Boolean(quote)));
-  const estimate=fee&&basicValid&&!office?Math.max(0,Number(amount)*(1-Number(fee.ledgerFeePercent)/100)):null;
   const rows=(data?.rows||[]).filter(link=>office?(link.agent_fee_bps!=null):(link.agent_fee_bps==null));
   async function create(e){
     e.preventDefault();if(busy||!valid)return;
@@ -145,12 +144,8 @@ function PaymentLinks({userId,mode}) {
           <div className="account-info-row"><span>Your total after platform fee</span><strong>{quote?amountLabel(quote.recipient)+' '+currency:'—'}</strong></div>
           <p className="account-subview-lead pl-note">Amounts are fixed at creation. Provider charges are quoted separately.</p>
           {!fee.additiveLiveCheckoutConfigured&&<p className="pl-warning" role="status">Live commission checkout is not configured yet. You can create and share requests, but customers cannot pay them live.</p>}
-        </div>:!office&&fee?<div className="account-info-card pl-info">
-          <div className="account-info-row"><span>Platform ledger fee</span><strong>{feeLabel(fee.ledgerFeePercent)}</strong></div>
-          {estimate!==null&&<div className="account-info-row"><span>Estimated wallet credit</span><strong>{amountLabel(estimate)} {currency}</strong></div>}
-          <p className="account-subview-lead pl-note">Provider fees are quoted at checkout.</p>
-          {!fee.liveCheckoutConfigured&&<p className="pl-warning">Live card checkout is not configured.</p>}
         </div>:null}
+        {!office&&fee&&!fee.liveCheckoutConfigured&&<p className="pl-warning" role="status">Live card checkout is not configured.</p>}
         {!fee&&!feeError&&<p className="account-form-msg">Loading payment settings…</p>}
         {feeError&&<p role="alert" className="account-form-msg">{feeError} <button type="button" className="account-secondary-btn" onClick={()=>setRevision(v=>v+1)}>Retry</button></p>}
         {office&&fee&&!officeAllowed&&<p role="alert" className="account-form-msg">Commission payment requests require Agent Office access.</p>}
