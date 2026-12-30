@@ -1,3 +1,4 @@
+import { getMfaAuthorizedUser } from '@/lib/email-mfa';
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { proxyBackendGet, proxyBackendPatch } from '@/lib/backend-proxy';
@@ -16,7 +17,7 @@ export async function GET() {
     }
     const {
       data: { user },
-    } = await supabase.auth.getUser();
+    } = await getMfaAuthorizedUser(supabase);
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     return proxyBackendGet('/api/profile/affiliation-fees', user.id);
@@ -42,7 +43,7 @@ export async function PATCH(request) {
     }
     const {
       data: { user },
-    } = await supabase.auth.getUser();
+    } = await getMfaAuthorizedUser(supabase);
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     let body = {};
@@ -60,3 +61,4 @@ export async function PATCH(request) {
     );
   }
 }
+

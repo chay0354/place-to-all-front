@@ -1,3 +1,4 @@
+import { getMfaAuthorizedUser } from '@/lib/email-mfa';
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { proxyBackendPatch } from '@/lib/backend-proxy';
@@ -16,7 +17,7 @@ export async function PATCH(request, { params }) {
     }
     const {
       data: { user },
-    } = await supabase.auth.getUser();
+    } = await getMfaAuthorizedUser(supabase);
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const memberId = params?.memberId;
@@ -37,3 +38,4 @@ export async function PATCH(request, { params }) {
     );
   }
 }
+

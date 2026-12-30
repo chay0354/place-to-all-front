@@ -1,3 +1,4 @@
+import { getMfaAuthorizedUser } from '@/lib/email-mfa';
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 import { verifyPinWithFallback } from '@/lib/profile-server';
@@ -20,7 +21,7 @@ async function getAuthedSupabase() {
 
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await getMfaAuthorizedUser(supabase);
   if (!user) {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
   }
@@ -43,3 +44,4 @@ export async function POST(request) {
     return NextResponse.json({ error: e?.message || 'PIN verification failed' }, { status });
   }
 }
+

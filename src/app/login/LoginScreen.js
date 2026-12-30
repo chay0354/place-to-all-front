@@ -26,6 +26,7 @@ import { clearPinUnlocked } from '@/lib/quick-pin-session';
 import { isAgentRole, agentLoginPath, agentWorkspacePath } from '@/lib/agent-access';
 import { isAdminOperatorEmail } from '@/lib/admin-config';
 import { safeLocalPath } from '@/lib/workspace-login';
+import { needsEmailMfa, emailMfaPath } from '@/lib/email-mfa';
 import appIcon from '../icon.png';
 import './login.css';
 
@@ -59,6 +60,12 @@ export default function LoginScreen({ mode = 'wallet', nextPath = '', view = 'ov
       if (!user?.id) throw new Error('Unable to sign in. Please try again.');
       clearPinUnlocked(user.id);
       let dest = safeLocalPath(nextPath) || '/dashboard';
+      if (await needsEmailMfa(supabase)) {
+        // The workspace checks roles only after the email factor has been verified.
+        router.replace(emailMfaPath(agentMode ? agentWorkspacePath(view) : dest));
+        router.refresh();
+        return;
+      }
       if (agentMode) {
         if (isAdminOperatorEmail(user.email)) {
           if (!user.email_confirmed_at) {
@@ -206,3 +213,4 @@ export default function LoginScreen({ mode = 'wallet', nextPath = '', view = 'ov
 function WorkspaceIcon({ agent }) {
   return <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{agent ? <><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 16v-4m5 4V8m5 8v-6"/></> : <><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M16 10h5v4h-5a2 2 0 0 1 0-4Z"/></>}</svg>;
 }
+

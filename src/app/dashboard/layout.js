@@ -1,3 +1,5 @@
+import { redirect } from 'next/navigation';
+import { needsEmailMfa,emailMfaPath } from '@/lib/email-mfa';
 import { createClient } from '@/lib/supabase/server';
 import { getProfileFromSupabaseServer } from '@/lib/profile-server';
 import { DashboardShell } from './DashboardShell';
@@ -10,6 +12,7 @@ export default async function DashboardLayout({ children }) {
   } = await supabase.auth.getUser();
 
   if (!user) return <ClientRedirect path="/login" />;
+  if (await needsEmailMfa(supabase)) redirect(emailMfaPath('/dashboard'));
 
   let profile = null;
   try {
@@ -33,3 +36,4 @@ export default async function DashboardLayout({ children }) {
     </DashboardShell>
   );
 }
+
