@@ -12,17 +12,17 @@ const validCommission=(v,max)=>/^\d+(?:\.\d{1,2})?$/.test(v)&&Number(v)>=0&&Numb
 const endpoints={wallet:'/api/payment-links',agent:'/api/agent-office/links',admin:'/api/admin/payment-links'};
 const statuses={
   waiting:['Awaiting payment','waiting','No checkout has been confirmed yet.'],
-  checkout_opened:['Checkout opened','progress','Checkout requested; payment is not confirmed.'],
-  processing:['Processing','progress','Provider activity recorded; awaiting settlement confirmation.'],
+  checkout_opened:['Checkout opened','checkout_opened','Checkout requested; payment is not confirmed.'],
+  processing:['Processing','processing','Provider activity recorded; awaiting settlement confirmation.'],
   paid:['Paid','paid','Provider payment and ledger credit confirmed.'],
-  partial_payment:['Partial payment','progress','A verified payment was recorded for less than the requested amount.'],
+  partial_payment:['Partial payment','partial_payment','A verified payment was recorded for less than the requested amount.'],
   failed:['Payment failed','failed','A payment attempt failed. An active link can be retried.'],
-  cancelled:['Cancelled','closed','The owner deactivated this request.'],
-  replaced:['Replaced','closed','A newer request replaced this link.'],
+  cancelled:['Cancelled','cancelled','The owner deactivated this request.'],
+  replaced:['Replaced','replaced','A newer request replaced this link.'],
   closed:['Complete','closed','Request is no longer active; payment has not been verified.'],
-  test_payment:['Test payment','closed','A demo ledger entry, not a real payment.'],
-  recorded:['Payment recorded','progress','A ledger entry exists, but verified provider settlement is unavailable.'],
-  unavailable:['Checkout unavailable','closed','Live commission settlement is not configured.'],
+  test_payment:['Test payment','test_payment','A demo ledger entry, not a real payment.'],
+  recorded:['Payment recorded','recorded','A ledger entry exists, but verified provider settlement is unavailable.'],
+  unavailable:['Checkout unavailable','unavailable','Live commission settlement is not configured.'],
 };
 // Match Postgres round(numeric,8) exactly, without binary float tie errors.
 function deductedQuote(amount,rate,systemRate) {
